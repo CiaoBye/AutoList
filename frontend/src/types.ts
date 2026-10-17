@@ -42,6 +42,7 @@ export type Timeline = Schemas["Timeline"];
 
 export type SelectionItem = Schemas["SelectionItem"];
 export type SubmitResult = Schemas["SubmitResult"];
+export type SubmitStatus = Schemas["SubmitStatus"];
 export type HistoryRecord = Schemas["HistoryRecord"];
 export type DownloadsPage = Schemas["DownloadsPage"];
 export type DownloadItem = Schemas["DownloadItem"];

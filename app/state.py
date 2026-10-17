@@ -13,7 +13,6 @@ from typing import Any, Awaitable, Callable
 from .config import settings
 from .contexts import CandidateContexts
 
-# 下载 URL、Cookie 等短命敏感字段只保存在进程内，容器重启后会自然失效。
 # 候选下载上下文：加密存数据库（见 app/contexts.py），服务重启不丢失。
 raw_candidates = CandidateContexts()
 scheduler_task: asyncio.Task[None] | None = None

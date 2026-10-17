@@ -1,4 +1,4 @@
-/* 影片详情抽屉：剧照横幅、候选、提交记录与识别修正。 */
+/* 影片详情档案卡：居中弹窗，头部是海报与基本信息，概况、提交记录与识别修正都在同一页；背景虚化。 */
 
 .drawer-backdrop {
   position: fixed;
@@ -6,6 +6,8 @@
   z-index: 50;
   border: 0;
   background: var(--overlay);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 .drawer {
@@ -25,50 +27,20 @@
   box-shadow: var(--shadow);
 }
 
-.drawer-film {
-  --drawer-pad: 28px;
-  width: min(560px, 100vw);
+.drawer.drawer-film {
+  inset: 0;
+  width: min(760px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: min(90vh, 860px);
+  margin: auto;
+  padding: var(--space-6) var(--space-7);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
 }
 
-/* 抽屉是可滚动的纵向 flex 容器：内容较长时子元素不能被压缩，否则横幅会被压扁。 */
+/* 抽屉是可滚动的纵向 flex 容器：内容较长时子元素不能被压缩。 */
 .drawer > * {
   flex-shrink: 0;
-}
-
-/* 影片详情顶部剧照横幅：通栏显示，底部渐隐到抽屉底色，海报压在渐隐处。 */
-.film-banner {
-  position: relative;
-  height: 220px;
-  margin: -4px calc(-1 * var(--drawer-pad)) 0;
-  overflow: hidden;
-  background: var(--wash);
-}
-
-.film-banner img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.film-banner::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to bottom, transparent 45%, var(--surface));
-}
-
-.film-hero.has-banner {
-  margin-top: -96px;
-}
-
-.film-hero.has-banner .poster {
-  position: relative;
-  box-shadow: var(--shadow-lift);
-  outline: 3px solid var(--surface);
-}
-
-.film-hero.has-banner .film-meta {
-  padding-top: 100px;
 }
 
 .drawer-head {
@@ -81,8 +53,23 @@
 .film-hero {
   position: relative;
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr);
-  gap: var(--space-5);
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+.film-ids {
+  font-size: var(--fs-s);
+}
+
+.film-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--space-1);
+}
+
+.film-emby {
+  font-size: var(--fs-s);
 }
 
 .film-hero h2 {
@@ -98,6 +85,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.section-h {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-body);
 }
 
 .steps {
@@ -294,10 +286,40 @@ a.candidate-site-name:hover {
 .history-list li {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--wash);
+  gap: var(--space-1);
+  padding: var(--space-3) 0 var(--space-3) var(--space-4);
+  border-left: 2px solid var(--line-strong);
   font-size: var(--fs-s);
+}
+
+.history-list li + li {
+  margin-top: var(--space-2);
+}
+
+.history-list li.is-organized {
+  border-left-color: var(--st-in_library-fg);
+}
+
+.history-list li.is-failed {
+  border-left-color: var(--issue-fg);
+}
+
+.history-list li.is-superseded {
+  opacity: 0.75;
+}
+
+.history-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history-list .candidate-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .identity summary {
@@ -341,30 +363,16 @@ a.candidate-site-name:hover {
 }
 
 @media (max-width: 900px) {
-  .drawer {
-    width: 100vw;
-    padding: var(--space-4) var(--space-4) calc(var(--space-7) + env(safe-area-inset-bottom));
-    border-left: 0;
+  .drawer.drawer-film {
+    width: calc(100vw - 16px);
+    max-height: 94vh;
+    padding: var(--space-4);
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   }
 
   .film-hero {
-    grid-template-columns: 104px minmax(0, 1fr);
-  }
-
-  .drawer-film {
-    --drawer-pad: 16px;
-  }
-
-  .film-banner {
-    height: 170px;
-  }
-
-  .film-hero.has-banner {
-    margin-top: -72px;
-  }
-
-  .film-hero.has-banner .film-meta {
-    padding-top: 76px;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: var(--space-4);
   }
 }
 

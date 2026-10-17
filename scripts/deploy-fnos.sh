@@ -52,7 +52,7 @@ if ssh "${FNOS_HOST}" "docker inspect -f '{{.State.Running}}' ${CONTAINER} 2>/de
   BACKUP_NAME=$(ssh "${FNOS_HOST}" "docker exec ${CONTAINER} python -c \"
 import sqlite3, time
 from app.config import APP_VERSION
-name = '/data/playlist-autodown.db.bak-%s-%s' % (APP_VERSION, time.strftime('%Y%m%d'))
+name = '/data/playlist-autodown.db.bak-%s-%s' % (APP_VERSION, time.strftime('%Y%m%d-%H%M%S'))
 source = sqlite3.connect('/data/playlist-autodown.db')
 target = sqlite3.connect(name)
 source.backup(target)

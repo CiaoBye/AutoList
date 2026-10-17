@@ -7,7 +7,7 @@ import { formatSize, formatTime, rankDigits } from "../format";
 import { useLoad, useToast } from "../hooks";
 import { href } from "../router";
 import { rememberLastPick } from "../lastPick";
-import { TRANSFER_LABELS } from "../status";
+import { LIFECYCLE_CLASS, TRANSFER_LABELS } from "../status";
 import { CandidateRow } from "../components/CandidateRow";
 import type { FilmDetail, TmdbMatch } from "../types";
 import { DrawerLayer } from "../components/DrawerLayer";
@@ -188,7 +188,6 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
   };
 
   const data = film.data;
-  const [failedBackdrop, setFailedBackdrop] = useState<string | null>(null);
   const search = () => act(() => api(`/api/films/${id}/search`, { method: "POST" }), "已开始寻片");
   const toggle = (candidateId: string) => {
     if (!data?.candidates.some((candidate) => candidate.site_options.some((option) => option.id === candidateId && option.in_selection))) rememberLastPick(id);
@@ -228,32 +227,28 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
 
         {data ? (
           <>
-            {data.backdrop_url && failedBackdrop !== data.backdrop_url ? (
-              <div class="film-banner" aria-hidden="true">
-                <img src={data.backdrop_url} alt="" onError={() => setFailedBackdrop(data.backdrop_url)} />
-              </div>
-            ) : null}
-            <div class={`film-hero${data.backdrop_url && failedBackdrop !== data.backdrop_url ? " has-banner" : ""}`}>
+            <div class="film-hero">
               <Poster id={data.id} title={data.title} url={data.poster_url} />
               <div class="film-meta">
                 <h2 id="film-title">{data.title}</h2>
                 <span>
                   {data.original_title} · {data.year ?? "年份未知"}
                 </span>
-                <span class="mono muted" style={{ fontSize: "13px" }}>
+                <span class="mono muted film-ids">
                   {data.tmdb_id ? `TMDB ${data.tmdb_id}` : "未识别"}
                   {data.imdb_id ? ` · ${data.imdb_id}` : ""}
                 </span>
-                <span style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "4px" }}>
+                <span class="film-badges">
                   <StatusBadge status={data.status} />
                   <IssueBadges issues={data.issues} />
                 </span>
+                {data.status === "in_library" ? (
+                  <span class="muted film-emby">Emby 中已有实体文件 · 最近检查 {formatTime(data.library_checked_at)}</span>
+                ) : null}
               </div>
             </div>
 
-            {data.status === "in_library" ? (
-              <p class="muted">Emby 中已有实体文件 · 最近检查 {formatTime(data.library_checked_at)}</p>
-            ) : (
+            {data.status !== "in_library" ? (
             <ol class="steps" aria-label="入馆进度">
               {buildSteps(data).map((step) => (
                 <li key={step.title} class={`step step-${step.state}`}>
@@ -268,7 +263,7 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
                 </li>
               ))}
             </ol>
-            )}
+            ) : null}
 
             {data.library_versions.length > 1 ? (
               <section class="panel library-versions">
@@ -441,25 +436,35 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
               </section>
             ) : null}
 
-            <IdentityFix key={`${data.id}-${data.tmdb_id}`} film={data} busy={busy} onRun={act} />
-
             {data.history.length ? (
               <section>
-                <h3 style={{ margin: "0 0 4px", fontSize: "15px" }}>提交记录</h3>
+                <h3 class="section-h">提交记录</h3>
                 <ul class="history-list">
                   {data.history.map((record) => (
-                    <li key={record.id}>
-                      <span>
-                        <span class={`badge ${record.success ? "st-in_library" : "st-issue"}`}>{record.success ? "已提交" : "失败"}</span>{" "}
-                        <span class="mono">{formatTime(record.created_at)}</span> · {record.site_name || "未知站点"}
+                    <li key={record.id} class={`history-record is-${record.lifecycle_status}`}>
+                      <span class="history-line">
+                        <span class={`badge ${LIFECYCLE_CLASS[record.lifecycle_status] ?? "st-unchecked"}`}>{record.status_label}</span>
+                        <span class="mono muted">{formatTime(record.created_at)}</span>
+                        <span class="muted">{record.site_name || "未知站点"}</span>
                       </span>
                       <span class="candidate-name">{record.torrent_name}</span>
-                      {record.message && !record.success ? <span class="muted">{record.message}</span> : null}
+                      {record.lifecycle_status === "failed" || record.lifecycle_status === "superseded" ? (
+                        record.message ? <span class="muted">{record.message}</span> : null
+                      ) : record.lifecycle_status !== "organized" ? (
+                        <span class="muted">{record.status_reason}</span>
+                      ) : null}
+                      {record.transfer ? (
+                        <span class="muted mono">
+                          {TRANSFER_LABELS[record.transfer.state]} · {record.transfer.percent}%
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
               </section>
             ) : null}
+
+            <IdentityFix key={`${data.id}-${data.tmdb_id}`} film={data} busy={busy} onRun={act} />
           </>
         ) : null}
       </aside>

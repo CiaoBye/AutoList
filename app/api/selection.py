@@ -15,7 +15,7 @@ from ..config import settings
 from ..database import connect, json_value
 from ..queries import selection as queries
 from ..queries.sites import all_sites
-from ..candidate_policy import exclusion_overridable
+from ..candidate_policy import exclusion_overridable, short_exclusion_reason
 from ..domain.titles import is_transmission_downloading, normalized_download_name, torrent_matches_item
 from ..security import safe_error, sanitize_sensitive_text
 from ..services.history import long_stalled, playlist_item_snapshot
@@ -33,7 +33,7 @@ from ..state import (
 )
 from ..util import to_int, first_value, resource_fingerprint
 from ..outbound import safe_detail_url
-from ..responses import SelectionItem, SelectionToggled, SubmitResult
+from ..responses import SelectionItem, SelectionToggled, SubmitResult, SubmitStatus
 
 router = APIRouter()
 
@@ -136,7 +136,7 @@ async def toggle_selection(candidate_id: str, force: bool = False) -> dict[str, 
                 raise HTTPException(422, f"该资源已被电影策略排除：{reason}{suffix}")
             if candidate_id not in raw_candidates:
                 raise HTTPException(409, "该候选的搜索上下文已失效，请重新寻片后再放行")
-            queries.override_exclusion(conn, candidate_id, f"人工放行：{reason}")
+            queries.override_exclusion(conn, candidate_id, f"人工放行：{short_exclusion_reason(reason)}")
             event_logger().info("selection_manual_override", extra={"detail": f"人工放行了一条不符合入馆标准的资源：{reason}"})
         if candidate_id not in raw_candidates:
             raise HTTPException(409, "该候选的搜索上下文已失效，请重新寻片后再加入待入馆清单")
@@ -168,6 +168,14 @@ async def selection() -> list[dict[str, Any]]:
         }
         item["downloading"] = bool(active) and item["library_state"] != "in_library" and _matches_active_torrent(item, film, active)
     return items
+
+def _cancel_prechecks(prechecks: dict[str, tuple[Any, Any]]) -> None:
+    """提交结束（或中途出错）时，取消还没做完的预检任务，免得它们在后台继续占用站点连接。"""
+    for pair in prechecks.values():
+        for task in pair:
+            if task is not None and not task.done():
+                task.cancel()
+
 
 def _drop_from_selection(candidate_id: str) -> None:
     """提交时被跳过的（已入馆、已在下载、已提交过）不会再被提交：从待入馆清单移出，免得它一直留在清单里。"""
@@ -208,6 +216,12 @@ async def _check_site(candidate: Any, raw: dict[str, Any], site: dict[str, Any] 
         return present, raw, None
     except Exception as exc:
         return None, raw, f"无法确认种子仍在{site['name']}：{safe_error(exc, 200)}"
+
+
+@router.get("/api/selection/submit-status", response_model=SubmitStatus)
+async def submit_status() -> dict[str, Any]:
+    """提交是否仍在进行：前端等不到提交结果（请求超时）时靠它判断后台是否已经做完。"""
+    return {"running": selection_submit_lock.locked()}
 
 
 @router.post("/api/selection/submit", response_model=SubmitResult)
@@ -260,143 +274,143 @@ async def submit_selection() -> dict[str, Any]:
         try:
             downloader = await moviepilot.transmission_downloader()
         except Exception as exc:
+            _cancel_prechecks(prechecks)
             raise HTTPException(503, f"无法确认 MoviePilot 的 Transmission 下载器，已暂停提交：{safe_error(exc, 200)}") from exc
-        skipped: list[dict[str, Any]] = []
-        blocked_unknown: list[dict[str, Any]] = []
-        removed: list[dict[str, Any]] = []
-        blocked_site: list[dict[str, Any]] = []
-        for candidate in rows:
-            item_snapshot = playlist_item_snapshot({
-                "id": candidate["playlist_snapshot_id"],
-                "imdb_id": candidate["playlist_imdb_id"],
-                "original_title": candidate["playlist_original_title"],
-                "chinese_title": candidate["playlist_chinese_title"],
-                "year": candidate["playlist_year"],
-                "tmdb_id": candidate["playlist_tmdb_id"],
-                "tmdb_title": candidate["playlist_tmdb_title"],
-                "tmdb_original_title": candidate["playlist_tmdb_original_title"],
-                "tmdb_year": candidate["playlist_tmdb_year"],
-                "tmdb_imdb_id": candidate["playlist_tmdb_imdb_id"],
-                "library_state": candidate["playlist_library_state"],
-                "library_checked_at": candidate["playlist_library_checked_at"],
-            })
-            raw = raw_candidates.get(candidate["id"])
-            # 寻片之后影片被改识别成另一部：这条候选是为旧影片搜到的，不能再以新影片的身份提交。
-            if raw and raw.get("tmdb_id") and candidate["playlist_tmdb_id"] and to_int(raw["tmdb_id"]) != to_int(candidate["playlist_tmdb_id"]):
-                raw = None
-            if not raw:
-                needs_research += 1
-                expired_items.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"]})
-                message = "搜索上下文已失效，请重新寻片后加入待入馆清单"
+        try:
+            skipped: list[dict[str, Any]] = []
+            blocked_unknown: list[dict[str, Any]] = []
+            removed: list[dict[str, Any]] = []
+            blocked_site: list[dict[str, Any]] = []
+            for candidate in rows:
+                item_snapshot = playlist_item_snapshot({
+                    "id": candidate["playlist_snapshot_id"],
+                    "imdb_id": candidate["playlist_imdb_id"],
+                    "original_title": candidate["playlist_original_title"],
+                    "chinese_title": candidate["playlist_chinese_title"],
+                    "year": candidate["playlist_year"],
+                    "tmdb_id": candidate["playlist_tmdb_id"],
+                    "tmdb_title": candidate["playlist_tmdb_title"],
+                    "tmdb_original_title": candidate["playlist_tmdb_original_title"],
+                    "tmdb_year": candidate["playlist_tmdb_year"],
+                    "tmdb_imdb_id": candidate["playlist_tmdb_imdb_id"],
+                    "library_state": candidate["playlist_library_state"],
+                    "library_checked_at": candidate["playlist_library_checked_at"],
+                })
+                raw = raw_candidates.get(candidate["id"])
+                # 寻片之后影片被改识别成另一部：这条候选是为旧影片搜到的，不能再以新影片的身份提交。
+                if raw and raw.get("tmdb_id") and candidate["playlist_tmdb_id"] and to_int(raw["tmdb_id"]) != to_int(candidate["playlist_tmdb_id"]):
+                    raw = None
+                if not raw:
+                    needs_research += 1
+                    expired_items.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"]})
+                    message = "搜索上下文已失效，请重新寻片后加入待入馆清单"
+                    resource_key = candidate["resource_key"] or resource_fingerprint(candidate["title"], candidate["size"])
+                    with connect() as conn:
+                        if not queries.failure_recorded(conn, candidate["id"], message):
+                            queries.record_submission(
+                                conn, candidate, snapshot_json=json_value(item_snapshot), resource_key=resource_key,
+                                success=False, message=message,
+                            )
+                    continue
+                # 幂等复查 1：相同发布已成功提交过（同候选或同影片+站点+资源指纹），跳过避免重复下载。
                 resource_key = candidate["resource_key"] or resource_fingerprint(candidate["title"], candidate["size"])
                 with connect() as conn:
-                    if not queries.failure_recorded(conn, candidate["id"], message):
-                        queries.record_submission(
-                            conn, candidate, snapshot_json=json_value(item_snapshot), resource_key=resource_key,
-                            success=False, message=message,
-                        )
-                continue
-            # 幂等复查 1：相同发布已成功提交过（同候选或同影片+站点+资源指纹），跳过避免重复下载。
-            resource_key = candidate["resource_key"] or resource_fingerprint(candidate["title"], candidate["size"])
-            with connect() as conn:
-                already_submitted = queries.release_already_submitted(
-                    conn, candidate["id"], resource_key, candidate["playlist_item_id"], candidate["site_name"],
-                )
-            if already_submitted:
-                skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "该发布已提交过"})
-                _drop_from_selection(candidate["id"])
-                continue
-            # 幂等复查 2：相同发布已在 Transmission 下载中时跳过；查询失败已在提交前阻断。
-            playlist_item = {
-                "id": candidate["playlist_snapshot_id"], "imdb_id": candidate["playlist_imdb_id"],
-                "original_title": candidate["playlist_original_title"], "chinese_title": candidate["playlist_chinese_title"],
-                "year": candidate["playlist_year"], "tmdb_id": candidate["playlist_tmdb_id"],
-                "tmdb_title": candidate["playlist_tmdb_title"], "tmdb_original_title": candidate["playlist_tmdb_original_title"],
-                "tmdb_year": candidate["playlist_tmdb_year"], "tmdb_imdb_id": candidate["playlist_tmdb_imdb_id"],
-            }
-            if _matches_active_torrent(candidate, playlist_item, active_torrents):
-                skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "Transmission 正在下载"})
-                _drop_from_selection(candidate["id"])
-                continue
-            # 幂等复查 3：每次提交前都重新确认 Emby，避免旧的 not_found
-            # 状态在 Emby 短暂故障时被误当成“肯定未入库”。
-            state = await prechecks[candidate["id"]][0]
-            # 升级搜索（洗版）产生的候选：影片本来就在库里，不当作“已入库”跳过。
-            if state == "in_library" and (candidate["task_upgrade_above"] is None or not settings.upgrade_enabled):
-                skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "影片已入库"})
-                _drop_from_selection(candidate["id"])
-                continue
-            if state == "unknown":
-                blocked_unknown.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "无法确认 Emby 媒体库状态"})
-                continue
-            # 幂等复查 4：候选可能已存放数天，提交前回站点确认种子没有被删除。
-            site = _candidate_site(raw.get("torrent") or {}, str(candidate["site_name"] or ""), sites)
-            site_check = prechecks[candidate["id"]][1]
-            if site_check is not None:
-                present, raw, blocked_reason = await site_check
-                if blocked_reason:
-                    blocked_site.append({
-                        "candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": blocked_reason,
-                    })
+                    already_submitted = queries.release_already_submitted(
+                        conn, candidate["id"], resource_key, candidate["playlist_item_id"], candidate["site_name"],
+                    )
+                if already_submitted:
+                    skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "该发布已提交过"})
+                    _drop_from_selection(candidate["id"])
                     continue
-                if present is False:
-                    with connect() as conn:
-                        queries.exclude_deleted_on_site(conn, candidate["id"], SITE_DELETED_REASON)
-                    forget_raw_candidate(candidate["id"])
-                    removed.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": SITE_DELETED_REASON})
-                    continue
-            try:
-                if not raw.get("media"):
-                    raise RuntimeError("缺少媒体信息，无法应用 MoviePilot 分类规则")
-                # 固定走 MoviePilot：按 TMDB 编号识别影片与分类、按分类目录选择下载路径，
-                # 再交由 Transmission 写入 MOVIEPILOT 与站点标签，供 MP 后续整理。
-                # 片单影片可能在寻片后重新识别过：以片单当前的 TMDB 编号为准，交给 MoviePilot 识别分类。
-                media = {
-                    **raw["media"], "tmdb_id": candidate["playlist_tmdb_id"] or raw["media"].get("tmdb_id"),
+                # 幂等复查 2：相同发布已在 Transmission 下载中时跳过；查询失败已在提交前阻断。
+                playlist_item = {
+                    "id": candidate["playlist_snapshot_id"], "imdb_id": candidate["playlist_imdb_id"],
+                    "original_title": candidate["playlist_original_title"], "chinese_title": candidate["playlist_chinese_title"],
+                    "year": candidate["playlist_year"], "tmdb_id": candidate["playlist_tmdb_id"],
                     "tmdb_title": candidate["playlist_tmdb_title"], "tmdb_original_title": candidate["playlist_tmdb_original_title"],
-                    "tmdb_year": candidate["playlist_tmdb_year"],
+                    "tmdb_year": candidate["playlist_tmdb_year"], "tmdb_imdb_id": candidate["playlist_tmdb_imdb_id"],
                 }
-                response = await moviepilot.download(media, _submission_torrent(raw["torrent"], site), downloader=downloader)
-                success = _moviepilot_success(response)
-                if not isinstance(response, dict):
-                    message = "MoviePilot 返回格式无效，未确认提交成功"
-                    submission_hash = None
-                elif success:
-                    message = response.get("message") or response.get("hash")
-                    # MoviePilot 把 Transmission 里的种子 hash 放在 data.download_id（旧版本为顶层 hash）。
-                    data = response.get("data") if isinstance(response.get("data"), dict) else {}
-                    submission_hash = str(response.get("hash") or data.get("download_id") or "").strip() or None
-                    submitted_tasks.append({"candidate_id": candidate["id"], "hash": submission_hash, "mode": "moviepilot"})
-                else:
-                    message = response.get("message") or "MoviePilot 未确认提交成功"
-                    submission_hash = None
-                message = sanitize_sensitive_text(message) if message else None
-            except Exception as exc:
-                success, message, submission_hash = False, safe_error(exc), None
-                if _is_timeout(exc):
-                    message = "MoviePilot 响应超时（Transmission 可能正忙）"
-                    # 超时只说明没等到答复，种子往往其实已经添加成功：去 Transmission 里确认一下。
-                    found = await _confirm_added_in_transmission(playlist_item, candidate, known_hashes, submit_started)
-                    if found:
-                        success, submission_hash = True, found
-                        message = "MoviePilot 响应超时，已在 Transmission 里确认任务已添加"
-                        known_hashes.add(found)
+                if _matches_active_torrent(candidate, playlist_item, active_torrents):
+                    skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "Transmission 正在下载"})
+                    _drop_from_selection(candidate["id"])
+                    continue
+                # 幂等复查 3：每次提交前都重新确认 Emby，避免旧的 not_found
+                # 状态在 Emby 短暂故障时被误当成“肯定未入库”。
+                state = await prechecks[candidate["id"]][0]
+                # 升级搜索（洗版）产生的候选：影片本来就在库里，不当作“已入库”跳过。
+                if state == "in_library" and (candidate["task_upgrade_above"] is None or not settings.upgrade_enabled):
+                    skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "影片已入库"})
+                    _drop_from_selection(candidate["id"])
+                    continue
+                if state == "unknown":
+                    blocked_unknown.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "无法确认 Emby 媒体库状态"})
+                    continue
+                # 幂等复查 4：候选可能已存放数天，提交前回站点确认种子没有被删除。
+                site = _candidate_site(raw.get("torrent") or {}, str(candidate["site_name"] or ""), sites)
+                site_check = prechecks[candidate["id"]][1]
+                if site_check is not None:
+                    present, raw, blocked_reason = await site_check
+                    if blocked_reason:
+                        blocked_site.append({
+                            "candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": blocked_reason,
+                        })
+                        continue
+                    if present is False:
+                        with connect() as conn:
+                            queries.exclude_deleted_on_site(conn, candidate["id"], SITE_DELETED_REASON)
+                        forget_raw_candidate(candidate["id"])
+                        removed.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": SITE_DELETED_REASON})
+                        continue
+                try:
+                    if not raw.get("media"):
+                        raise RuntimeError("缺少媒体信息，无法应用 MoviePilot 分类规则")
+                    # 固定走 MoviePilot：按 TMDB 编号识别影片与分类、按分类目录选择下载路径，
+                    # 再交由 Transmission 写入 MOVIEPILOT 与站点标签，供 MP 后续整理。
+                    # 片单影片可能在寻片后重新识别过：以片单当前的 TMDB 编号为准，交给 MoviePilot 识别分类。
+                    media = {
+                        **raw["media"], "tmdb_id": candidate["playlist_tmdb_id"] or raw["media"].get("tmdb_id"),
+                        "tmdb_title": candidate["playlist_tmdb_title"], "tmdb_original_title": candidate["playlist_tmdb_original_title"],
+                        "tmdb_year": candidate["playlist_tmdb_year"],
+                    }
+                    response = await moviepilot.download(media, _submission_torrent(raw["torrent"], site), downloader=downloader)
+                    success = _moviepilot_success(response)
+                    if not isinstance(response, dict):
+                        message = "MoviePilot 返回格式无效，未确认提交成功"
+                        submission_hash = None
+                    elif success:
+                        message = response.get("message") or response.get("hash")
+                        # MoviePilot 把 Transmission 里的种子 hash 放在 data.download_id（旧版本为顶层 hash）。
+                        data = response.get("data") if isinstance(response.get("data"), dict) else {}
+                        submission_hash = str(response.get("hash") or data.get("download_id") or "").strip() or None
                         submitted_tasks.append({"candidate_id": candidate["id"], "hash": submission_hash, "mode": "moviepilot"})
-            with connect() as conn:
-                queries.record_submission(
-                    conn, candidate, snapshot_json=json_value(item_snapshot), resource_key=resource_key,
-                    success=success, message=message, submission_hash=submission_hash,
-                )
+                    else:
+                        message = response.get("message") or "MoviePilot 未确认提交成功"
+                        submission_hash = None
+                    message = sanitize_sensitive_text(message) if message else None
+                except Exception as exc:
+                    success, message, submission_hash = False, safe_error(exc), None
+                    if _is_timeout(exc):
+                        message = "MoviePilot 响应超时（Transmission 可能正忙）"
+                        # 超时只说明没等到答复，种子往往其实已经添加成功：去 Transmission 里确认一下。
+                        found = await _confirm_added_in_transmission(playlist_item, candidate, known_hashes, submit_started)
+                        if found:
+                            success, submission_hash = True, found
+                            message = "MoviePilot 响应超时，已在 Transmission 里确认任务已添加"
+                            known_hashes.add(found)
+                            submitted_tasks.append({"candidate_id": candidate["id"], "hash": submission_hash, "mode": "moviepilot"})
+                with connect() as conn:
+                    queries.record_submission(
+                        conn, candidate, snapshot_json=json_value(item_snapshot), resource_key=resource_key,
+                        success=success, message=message, submission_hash=submission_hash,
+                    )
+                    if success:
+                        queries.mark_submitted(conn, candidate["id"])
+                        completed += 1
                 if success:
-                    queries.mark_submitted(conn, candidate["id"])
-                    completed += 1
-            if success:
-                # 事务提交后再删上下文，避免在同一数据库上等待自己的写锁。
-                forget_raw_candidate(candidate["id"])
-        for pair in prechecks.values():
-            for task in pair:
-                if task is not None and not task.done():
-                    task.cancel()
+                    # 事务提交后再删上下文，避免在同一数据库上等待自己的写锁。
+                    forget_raw_candidate(candidate["id"])
+        finally:
+            _cancel_prechecks(prechecks)
         if needs_research and completed == 0 and not (skipped or removed or blocked_site):
             raise HTTPException(409, f"待入馆清单中 {needs_research} 个资源的搜索上下文已失效，请重新寻片后加入")
         failed = len(rows) - completed - len(skipped) - needs_research - len(blocked_unknown) - len(removed) - len(blocked_site)
@@ -405,6 +419,13 @@ async def submit_selection() -> dict[str, Any]:
             "removed": len(removed), "blocked_site": len(blocked_site),
             "skipped_reasons": sorted({str(item.get("reason")) for item in skipped}),
         })
+        held = [*blocked_unknown, *blocked_site]
+        if held:
+            # 被暂缓的具体原因（站点确认失败、Emby 无法确认等）写进日志，事后才能查到。
+            event_logger().warning("download_submit_blocked", extra={
+                "detail": "；".join(f"{item['title']}：{item['reason']}" for item in held[:8]),
+                "count": len(held),
+            })
         return {
             "submitted": completed, "needs_research": needs_research, "expired_items": expired_items,
             "skipped": skipped, "blocked_unknown": blocked_unknown, "removed": removed, "blocked_site": blocked_site,

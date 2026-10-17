@@ -281,34 +281,40 @@ async def _run() -> dict[str, Any]:
     downloading = 0
     arrived = 0
     removed = 0
-    try:
-        cleared = clear_stale_candidates()
-        if cleared:
-            event_logger().info("sync_stale_candidates_cleared", extra={"detail": f"{cleared} 部影片的候选超过 7 天没选定，已自动清除，回到缺片"})
-        with connect() as conn:
-            pending = [item for item in film_queries.playlist_items(conn, None) if item.get("library_state") != "in_library"]
-        if sources["transmission"]["ok"]:
-            removed = await remove_replaced_stalled(pending, torrents)
-        projected = await project_films(pending)
-        if sources["transmission"]["ok"]:
-            await research_stalled(projected, pending)
-        await research_waiting(projected, pending)
-        waiting_ids = {film["id"] for film in projected if film["status"] == "missing" and "no_eligible" in film["issues"]}
-        flagged = await verify_waiting_identities([item for item in pending if item["id"] in waiting_ids])
-        localized = await backfill_chinese_titles()
-        if localized:
-            event_logger().info("sync_titles_localized", extra={"detail": f"{localized} 部影片的 TMDB 简体中文片名为空，已改用新加坡 / 香港 / 台湾的中文译名"})
-        if flagged:
-            event_logger().info("sync_identity_flagged", extra={"detail": f"{flagged} 部等待资源的影片 TMDB 识别可能有误，已标记，请核对"})
-        downloading_ids = [film["id"] for film in projected if film["status"] == "downloading"]
-        downloading = len(downloading_ids)
-        # 正在下载的影片每次都向 Emby 复查；其余未入馆的影片按全量复查的间隔。
-        if sources["emby"]["ok"]:
-            arrived += await recheck_library_states(downloading_ids)
-            if library_recheck_due():
-                arrived += await recheck_library_states()
-    except Exception as exc:
-        event_logger().warning("sync_reconcile_failed", extra={"error": safe_error(exc)})
+
+    async def step(name: str, work: Any, default: Any = None) -> Any:
+        """每一步各自兜底：某一步出错只记那一步，后面的步骤照常执行。"""
+        try:
+            return await work
+        except Exception as exc:
+            event_logger().warning("sync_step_failed", extra={"stage": name, "error": safe_error(exc)})
+            return default
+
+    cleared = await step("clear_stale", asyncio.to_thread(clear_stale_candidates), 0)
+    if cleared:
+        event_logger().info("sync_stale_candidates_cleared", extra={"detail": f"{cleared} 部影片的候选超过 7 天没选定，已自动清除，回到缺片"})
+    with connect() as conn:
+        pending = [item for item in film_queries.playlist_items(conn, None) if item.get("library_state") != "in_library"]
+    if sources["transmission"]["ok"]:
+        removed = await step("remove_stalled", remove_replaced_stalled(pending, torrents), 0)
+    projected = await step("project", project_films(pending), [])
+    if sources["transmission"]["ok"]:
+        await step("research_stalled", research_stalled(projected, pending))
+    await step("research_waiting", research_waiting(projected, pending))
+    waiting_ids = {film["id"] for film in projected if film["status"] == "missing" and "no_eligible" in film["issues"]}
+    flagged = await step("verify_identity", verify_waiting_identities([item for item in pending if item["id"] in waiting_ids]), 0)
+    localized = await step("localize_titles", backfill_chinese_titles(), 0)
+    if localized:
+        event_logger().info("sync_titles_localized", extra={"detail": f"{localized} 部影片的 TMDB 简体中文片名为空，已改用新加坡 / 香港 / 台湾的中文译名"})
+    if flagged:
+        event_logger().info("sync_identity_flagged", extra={"detail": f"{flagged} 部等待资源的影片 TMDB 识别可能有误，已标记，请核对"})
+    downloading_ids = [film["id"] for film in projected if film["status"] == "downloading"]
+    downloading = len(downloading_ids)
+    # 正在下载的影片每次都向 Emby 复查；其余未入馆的影片按全量复查的间隔。
+    if sources["emby"]["ok"]:
+        arrived += await step("recheck_downloading", recheck_library_states(downloading_ids), 0)
+        if library_recheck_due():
+            arrived += await step("recheck_all", recheck_library_states(), 0)
     if arrived:
         event_logger().info("sync_library_arrived", extra={"detail": f"同步：{arrived} 部影片已入馆", "total": arrived})
     return {

@@ -9,7 +9,7 @@ import { formatSize, rankDigits } from "../format";
 import { useLoad, useToast } from "../hooks";
 import { readLastPick, rememberLastPick } from "../lastPick";
 import { href, navigate, type Route } from "../router";
-import type { SelectionItem, PickBucket, PickItem, PickPage, SubmitResult } from "../types";
+import type { SelectionItem, PickBucket, PickItem, PickPage, SubmitResult, SubmitStatus } from "../types";
 import { confirmDialog, releaseConfirm } from "../components/ConfirmDialog";
 
 const BUCKET_LABELS: Record<PickBucket | "all", string> = {
@@ -232,6 +232,20 @@ export function Pick({ route }: { route: Route }) {
   const search = (filmId: number) =>
     void act(() => api(`/api/films/${filmId}/search`, { method: "POST" }), "已开始寻片，完成后会回到这里");
 
+  // 提交请求等不到答复（超时、断网）时，服务端往往还在继续提交：等它结束后再刷新，结果看馆志的提交记录。
+  const waitForSubmission = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 3000));
+      try {
+        const status = await api<SubmitStatus>("/api/selection/submit-status");
+        if (!status.running) return true;
+      } catch {
+        // 暂时读不到：继续等。
+      }
+    }
+    return false;
+  };
+
   const submit = async () => {
     setBusy(true);
     setResult(null);
@@ -242,7 +256,12 @@ export function Pick({ route }: { route: Route }) {
       toast.show(message);
       await reloadAll();
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : "提交失败";
+      let message = error instanceof ApiError ? error.message : "提交失败";
+      if (error instanceof ApiError && error.status === 0) {
+        setResult("提交还在后台进行，结束后会自动刷新……");
+        const finished = await waitForSubmission();
+        message = finished ? "提交已结束，具体结果请看馆志的提交记录" : "提交仍未结束，请稍后到馆志的提交记录查看";
+      }
       setResult(message);
       toast.show(message);
       await reloadAll();

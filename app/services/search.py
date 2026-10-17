@@ -19,7 +19,7 @@ from fastapi import HTTPException
 
 from ..candidate_policy import normalized_policy
 from .cookiecloud import with_cookie_refresh
-from ..clients import EmbyClient, MTeamClient, NexusPHPClient, RSSClient, TorznabClient
+from ..clients import EmbyClient, MTeamClient, NexusPHPClient, RSSClient, TorznabClient, retire_search_clients
 from ..schemas import MAX_SEARCH_ITEMS
 from ..config import settings
 from ..database import config_values, connect, json_value
@@ -226,11 +226,14 @@ SUPPLEMENT_MIN_RELEASES = 3
 SLOW_SEARCH_MS = 6000  # 平均每个检索词耗时达到这个值的站点算“慢”
 SITE_BLOCKED = "site_blocked"
 SITE_CAPTCHA = "site_captcha"
+# 本机连接池忙：不是站点的问题，不能算进站点自动暂停。
+LOCAL_BUSY = "local_busy"
 # 站点要求搜索人机验证后：每 CAPTCHA_PROBE_SECONDS 试一次，最多等 CAPTCHA_WAIT_SECONDS（某站点连续搜索过快触发后约 10 分钟内自行恢复）。
 CAPTCHA_PROBE_SECONDS = 60
 CAPTCHA_WAIT_SECONDS = 20 * 60
 BLOCKING_ERRORS = {SITE_BLOCKED, SITE_CAPTCHA}
 SEARCH_ERROR_MESSAGES = {
+    LOCAL_BUSY: "本机连接池忙，已自动重建连接池，请稍后重试",
     "dns_error": "无法解析站点地址，请检查域名或 DNS 设置",
     "connect_error": "无法连接站点，请检查地址和网络",
     "timeout": "站点响应超时，请稍后重试",
@@ -248,6 +251,8 @@ def classify_search_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, SiteError):
         # 登录失效、二次验证、维护、人机验证：站点自己说明了原因，本次任务里重试也不会好转。
         return SITE_BLOCKED, str(exc)
+    if isinstance(exc, httpx.PoolTimeout):
+        return LOCAL_BUSY, SEARCH_ERROR_MESSAGES[LOCAL_BUSY]
     technical = safe_error(exc).casefold()
     if isinstance(exc, httpx.TimeoutException) or "timed out" in technical or "timeout" in technical:
         return "timeout", SEARCH_ERROR_MESSAGES["timeout"]
@@ -313,12 +318,16 @@ def record_search_attempt(
              duration_ms, error_code, sanitize_sensitive_text(error_message, 500) if error_message else None,
              query_count, now, now),
         )
-        if status == "failed" and query_count > 0 and to_int(site.get("id")):
+        if status == "failed" and error_code != LOCAL_BUSY and query_count > 0 and to_int(site.get("id")):
             maybe_auto_pause(conn, to_int(site["id"]), str(site["name"]))
 
 
 # 站点临时出错（HTTP 5xx、429）时等一会儿重试：连续请求过快时部分站点会短暂返回 500，几秒后恢复。
 TRANSIENT_RETRY_DELAYS = (3.0, 6.0)
+
+
+def _is_pool_timeout(exc: Exception) -> bool:
+    return isinstance(exc, httpx.PoolTimeout)
 
 
 def _is_transient(exc: Exception) -> bool:
@@ -333,6 +342,12 @@ async def _search_with_retry(site: dict[str, Any], client: Any, title: str, imdb
             # Cookie 失效时补拉 CookieCloud 并重试一次；新 Cookie 写回 site，本次任务后续请求直接使用。
             return await with_cookie_refresh(site, lambda current: client.search(current, title, imdb_id))
         except Exception as exc:
+            if _is_pool_timeout(exc):
+                # 本机连接池被占满：换一个新池，立刻再试（不占用站点重试名额的等待时间）。
+                retire_search_clients()
+                if delay is not None:
+                    continue
+                raise
             if delay is None or not _is_transient(exc):
                 raise
             await asyncio.sleep(delay)
@@ -397,7 +412,8 @@ async def search_one_site(
                 if found_target:
                     break
             torrents = list(unique.values())
-            if not torrents and errors and len(errors) == query_count:
+            # 有检索词出错、其余又没有结果：不能当成“站点没有这部影片”，按失败记录，避免影片被误判为等待资源。
+            if not torrents and errors:
                 raise errors[-1]
             duration_ms = max(0, to_int(request_seconds * 1000))
             record_search_attempt(

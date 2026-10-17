@@ -10,6 +10,9 @@ from ..logs import event_logger
 from ..responses import BackupCreated, BackupRecord, BackupRestored, BackupsDeleted
 from ..schemas import BackupDeletePayload
 from ..services import backups as backup_service
+from ..services import sync as sync_service
+from ..services.transmission_snapshot import invalidate_downloads_snapshot
+from ..state import selection_submit_lock
 
 router = APIRouter()
 
@@ -35,10 +38,16 @@ async def create_backup() -> dict[str, Any]:
 
 @router.post("/api/backups/{name}/restore", response_model=BackupRestored)
 async def restore_backup(name: str) -> dict[str, Any]:
+    # 恢复会整体替换数据库：提交和同步正在读写时不能进行。
+    if selection_submit_lock.locked():
+        raise HTTPException(409, "待入馆清单正在提交，请等提交结束后再恢复")
+    if sync_service.running():
+        raise HTTPException(409, "正在同步下载与入库状态，请稍后再恢复")
     try:
         safety = backup_service.restore_backup(name)
     except backup_service.BackupError as exc:
         raise _fail(exc) from exc
+    invalidate_downloads_snapshot()  # 进程内缓存的是恢复前的数据
     event_logger().warning("backup_restored", extra={"detail": f"从 {name} 恢复数据库，恢复前备份 {safety}"})
     return {"restored": name, "safety_backup": safety}
 

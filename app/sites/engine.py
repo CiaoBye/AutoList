@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+import httpx
+
 from ..config import APP_VERSION
 from ..parsers import site_proxy
 from ..util import to_int
@@ -77,7 +79,7 @@ async def verify_and_refresh(site: dict[str, Any], detail_url: str | None, enclo
 
 
 async def _details(site: dict[str, Any], detail_url: str | None) -> tuple[bool | None, str | None]:
-    from ..clients import _search_client
+    from ..clients import _search_client, reset_search_client
 
     base = str(site.get("base_url") or "").rstrip("/") + "/"
     profile = profile_for(base, has_api_key=bool(str(site.get("api_key") or "").strip()))
@@ -88,11 +90,19 @@ async def _details(site: dict[str, Any], detail_url: str | None) -> tuple[bool |
     if not _same_site(url, base):
         return None, None
     proxy = site_proxy(site)
-    client = _search_client(timeout=to_int(site.get("timeout_seconds") or 30), proxy=proxy)
-    response = await safe_request(
-        client, "GET", url, headers={"Cookie": str(site.get("cookie") or ""), "User-Agent": _user_agent(site)},
-        label=f"站点 {site.get('name', '')} 地址", proxy_mode=bool(proxy),
-    )
+    timeout = to_int(site.get("timeout_seconds") or 30)
+    request_headers = {"Cookie": str(site.get("cookie") or ""), "User-Agent": _user_agent(site)}
+    label = f"站点 {site.get('name', '')} 地址"
+    try:
+        response = await safe_request(
+            _search_client(timeout=timeout, proxy=proxy), "GET", url, headers=request_headers, label=label, proxy_mode=bool(proxy),
+        )
+    except httpx.PoolTimeout:
+        # 共享连接池被占满：丢掉这个池换新的再试一次，不让一次卡死拖垮整批提交。
+        await reset_search_client(timeout, proxy)
+        response = await safe_request(
+            _search_client(timeout=timeout, proxy=proxy), "GET", url, headers=request_headers, label=label, proxy_mode=bool(proxy),
+        )
     if nexusphp.torrent_deleted(response.status_code, ""):
         return False, None
     response.raise_for_status()

@@ -13,6 +13,8 @@ from typing import Any
 from ..clients import TMDBClient
 from ..config import settings
 from ..database import connect
+from ..logs import event_logger
+from ..security import safe_error
 from ..util import to_int, utc_now
 from .recognition import _title_overlaps, is_year_close
 
@@ -105,7 +107,8 @@ async def verify_waiting_identities(waiting: list[dict[str, Any]]) -> int:
             continue
         try:
             result = await check_identity(item)
-        except Exception:
+        except Exception as exc:
+            event_logger().warning("identity_check_failed", extra={"stage": "identity", "error": safe_error(exc)})
             continue  # TMDB 暂时不可用：下次同步再核实
         done += 1
         record = {**result, "tmdb_id": to_int(item.get("tmdb_id")), "checked_at": now}

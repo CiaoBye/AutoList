@@ -1827,8 +1827,23 @@
             "title": "Id",
             "type": "integer"
           },
+          "lifecycle_status": {
+            "title": "Lifecycle Status",
+            "type": "string"
+          },
           "message": {
-            "title": "Message",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "next_action": {
+            "title": "Next Action",
             "type": "string"
           },
           "site_name": {
@@ -1842,6 +1857,14 @@
             ],
             "title": "Site Name"
           },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "status_reason": {
+            "title": "Status Reason",
+            "type": "string"
+          },
           "success": {
             "title": "Success",
             "type": "integer"
@@ -1853,6 +1876,16 @@
           "torrent_name": {
             "title": "Torrent Name",
             "type": "string"
+          },
+          "transfer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransferInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1862,7 +1895,11 @@
           "site_name",
           "success",
           "message",
-          "created_at"
+          "created_at",
+          "lifecycle_status",
+          "status_label",
+          "status_reason",
+          "next_action"
         ],
         "title": "FilmHistoryRecord",
         "type": "object"
@@ -5283,6 +5320,19 @@
         "title": "SubmitResult",
         "type": "object"
       },
+      "SubmitStatus": {
+        "properties": {
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "title": "SubmitStatus",
+        "type": "object"
+      },
       "SyncEventAccepted": {
         "properties": {
           "accepted": {
@@ -8217,6 +8267,25 @@
           }
         },
         "summary": "Submit Selection"
+      }
+    },
+    "/api/selection/submit-status": {
+      "get": {
+        "description": "提交是否仍在进行：前端等不到提交结果（请求超时）时靠它判断后台是否已经做完。",
+        "operationId": "submit_status_api_selection_submit_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Submit Status"
       }
     },
     "/api/settings": {

@@ -22,6 +22,7 @@ DOWNLOAD_LIFECYCLE_LABELS = {
     "pending_library": "待入库",
     "organized": "已整理/已入库",
     "failed": "失败",
+    "superseded": "已取代",
 }
 
 
@@ -236,11 +237,18 @@ def _active_history_matches(
 def _project_history_state(
     row: dict[str, Any], matched_ids: dict[int, dict[str, Any]], ambiguous_ids: set[int],
     transmission_error: bool, checked_at: str, failures: dict[str, str] | None = None,
+    superseded_ids: set[int] | None = None,
 ) -> dict[str, Any]:
     history_id = int(row["id"])
     transfer = None
     library_state = str(row.get("playlist_library_state") or "unknown")
-    if not bool(row.get("success")):
+    if not bool(row.get("success")) and (library_state == "in_library" or history_id in (superseded_ids or set())):
+        # 影片已入馆，或之后又成功提交过：这条失败只是历史，不再需要处理，原因仍保留在记录里。
+        lifecycle_status, source, reason, next_action = (
+            "superseded", "AutoList", row.get("message") or "提交失败", "无需操作",
+        )
+        status_checked_at = row.get("created_at")
+    elif not bool(row.get("success")):
         lifecycle_status, source, reason, next_action = (
             "failed", "AutoList/MoviePilot", row.get("message") or "提交失败", "查看失败原因",
         )
@@ -307,7 +315,10 @@ def _project_history_state(
     return item
 
 
-async def projected_download_history(limit: int = 200, *, before_id: int | None = None) -> list[dict[str, Any]]:
+async def projected_download_history(
+    limit: int = 200, *, before_id: int | None = None, item_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """提交记录的状态投影；``item_id`` 只取这部影片的记录（影片详情用）。"""
     safe_limit = max(1, min(limit, 5000))
     with connect() as conn:
         rows = conn.execute(
@@ -322,9 +333,9 @@ async def projected_download_history(limit: int = 200, *, before_id: int | None 
                FROM download_history h
                LEFT JOIN candidates c ON c.id=h.candidate_id
                LEFT JOIN playlist_items p ON p.id=COALESCE(h.playlist_item_id,c.playlist_item_id)
-               WHERE (? IS NULL OR h.id<?)
+               WHERE (? IS NULL OR h.id<?) AND (? IS NULL OR COALESCE(h.playlist_item_id,c.playlist_item_id)=?)
                ORDER BY h.id DESC LIMIT ?""",
-            (before_id, before_id, safe_limit),
+            (before_id, before_id, item_id, item_id, safe_limit),
         ).fetchall()
     histories = rows_to_dicts(rows)
     if not histories:
@@ -337,16 +348,36 @@ async def projected_download_history(limit: int = 200, *, before_id: int | None 
         if row.get("playlist_library_checked_at") is None and snapshot:
             row["playlist_library_checked_at"] = snapshot.get("library_checked_at")
     transmission_error = False
-    try:
-        torrents = await asyncio.wait_for(TransmissionClient().current_downloads(), timeout=6)
-    except Exception:
-        torrents = []
-        transmission_error = True
+    torrents: list[dict[str, Any]] = []
+    # 只有“已提交、影片还没入馆”的记录才需要对照 Transmission 的下载进度。
+    if any(bool(row.get("success")) and row.get("playlist_library_state") != "in_library" for row in histories):
+        try:
+            if item_id is not None:
+                # 影片详情打开得很频繁：用 Transmission 的短期快照，不为每次打开都等一次实时读取。
+                from .transmission_snapshot import _current_downloads_cached
+
+                torrents, snapshot_state = await _current_downloads_cached()
+                transmission_error = snapshot_state == "unknown"
+            else:
+                torrents = await asyncio.wait_for(TransmissionClient().current_downloads(), timeout=6)
+        except Exception:
+            transmission_error = True
     matched_ids, ambiguous_ids = _active_history_matches(histories, torrents)
     failures = await organize_failures()
     checked_at = utc_now()
+    # 同一部影片之后又成功提交过的失败记录，算被取代。
+    latest_success: dict[Any, int] = {}
+    for row in histories:
+        if bool(row.get("success")) and row.get("resolved_playlist_item_id") is not None:
+            key = row.get("resolved_playlist_item_id")
+            latest_success[key] = max(latest_success.get(key, 0), int(row["id"]))
+    superseded_ids = {
+        int(row["id"]) for row in histories
+        if not bool(row.get("success")) and row.get("resolved_playlist_item_id") is not None
+        and latest_success.get(row["resolved_playlist_item_id"], 0) > int(row["id"])
+    }
     return [
-        _project_history_state(row, matched_ids, ambiguous_ids, transmission_error, checked_at, failures)
+        _project_history_state(row, matched_ids, ambiguous_ids, transmission_error, checked_at, failures, superseded_ids)
         for row in histories
     ]
 
@@ -358,9 +389,6 @@ async def clear_download_history(status: str) -> int:
     with connect() as conn:
         if status == "all":
             return conn.execute("DELETE FROM download_history").rowcount
-        # Failure takes precedence over all downstream library states.
-        if status == "failed":
-            return conn.execute("DELETE FROM download_history WHERE success=0").rowcount
     # Use the same projection as the UI, including failed precedence and orphan
     # snapshots. Keyset pagination reaches older rows even if a page has no match.
     deleted = 0

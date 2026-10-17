@@ -948,6 +948,24 @@ class HistoryIdentityTests(IsolatedAppTestCase):
         self.assertNotEqual(history[0]["lifecycle_status"], "downloading")
         self.assertTrue(_matches_active_torrent(candidate, item, [{**torrent, "name": "The.Thing.1982.720p.Other"}]))
 
+    async def test_failed_record_is_superseded_by_later_success_or_library(self):
+        _playlist_id, item_id = self.create_item()
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO download_history(playlist_item_id,title,torrent_name,success,message,created_at) VALUES(?,'T','A',0,'ReadTimeout','2026-09-13')",
+                (item_id,),
+            )
+            conn.execute(
+                "INSERT INTO download_history(playlist_item_id,title,torrent_name,success,created_at) VALUES(?,'T','B',1,'2026-09-14')",
+                (item_id,),
+            )
+        with patch("app.services.history.TransmissionClient.current_downloads", new=AsyncMock(return_value=[])):
+            history = await projected_download_history(item_id=item_id)
+        by_name = {row["torrent_name"]: row for row in history}
+        self.assertEqual(by_name["A"]["lifecycle_status"], "superseded")
+        self.assertEqual(by_name["A"]["message"], "ReadTimeout")
+        self.assertNotEqual(by_name["B"]["lifecycle_status"], "superseded")
+
     async def test_group_clear_reaches_matches_beyond_first_page(self):
         with connect() as conn:
             conn.execute("INSERT INTO download_history(title,torrent_name,success,created_at) VALUES('Old','Old',1,'2026-09-13')")

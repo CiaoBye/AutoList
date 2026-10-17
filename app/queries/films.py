@@ -62,15 +62,6 @@ def submitted_downloads(conn: Any, item_ids: list[int]) -> dict[int, list[dict[s
     return grouped
 
 
-def film_history(conn: Any, item_id: int, limit: int = 20) -> list[dict[str, Any]]:
-    return rows_to_dicts(conn.execute(
-        """SELECT h.id,h.title,h.torrent_name,h.site_name,h.success,h.message,h.created_at
-           FROM download_history h LEFT JOIN candidates c ON c.id=h.candidate_id
-           WHERE COALESCE(h.playlist_item_id, c.playlist_item_id)=? ORDER BY h.id DESC LIMIT ?""",
-        (item_id, limit),
-    ).fetchall())
-
-
 def search_summary(conn: Any, item_id: int) -> dict[str, Any] | None:
     """这部影片最近一次寻片的站点尝试汇总。"""
     latest = conn.execute(

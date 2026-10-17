@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { api } from "../api";
+import { LIFECYCLE_CLASS } from "../status";
 import { formatEta, formatRate, formatTime } from "../format";
 import { useLoad } from "../hooks";
 import { useAction } from "./settings/shared";
@@ -14,15 +15,8 @@ const STATUS_OPTIONS: { id: string; label: string }[] = [
   { id: "pending_library", label: "待入库" },
   { id: "organized", label: "已入馆" },
   { id: "failed", label: "失败" },
+  { id: "superseded", label: "已取代" },
 ];
-const STATUS_CLASS: Record<string, string> = {
-  submitted: "st-downloading",
-  downloading: "st-searching",
-  pending_confirmation: "st-candidates",
-  pending_library: "st-candidates",
-  organized: "st-in_library",
-  failed: "st-issue",
-};
 const PAGE_SIZE = 30;
 
 type Transfer = NonNullable<HistoryRecord["transfer"]>;
@@ -128,7 +122,7 @@ export function History() {
               {visible.map((row) => (
                 <tr key={row.id}>
                   <td>
-                    <span class={`badge ${STATUS_CLASS[row.lifecycle_status] || "st-missing"}`}>{row.status_label}</span>
+                    <span class={`badge ${LIFECYCLE_CLASS[row.lifecycle_status] || "st-missing"}`}>{row.status_label}</span>
                   </td>
                   <td class="title-cell">
                     <strong>{row.title}</strong>

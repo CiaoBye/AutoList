@@ -67,3 +67,14 @@ export const TRANSFER_LABELS: Record<string, string> = {
   waiting_library: "等待整理入库",
   unknown: "暂时无法确认 Transmission 状态",
 };
+
+/** 提交记录的生命周期状态对应的徽标样式：馆志与影片详情共用。 */
+export const LIFECYCLE_CLASS: Record<string, string> = {
+  submitted: "st-downloading",
+  downloading: "st-searching",
+  pending_confirmation: "st-candidates",
+  pending_library: "st-candidates",
+  organized: "st-in_library",
+  failed: "st-issue",
+  superseded: "st-unchecked",
+};

@@ -124,9 +124,10 @@ def delete_site(conn: sqlite3.Connection, site_id: int) -> None:
 
 
 def recent_search_attempts(conn: sqlite3.Connection, site_id: int, limit: int) -> list[dict[str, Any]]:
-    """站点最近真正发出过请求的搜索记录（新的在前；“本次任务已跳过”的不算）。"""
+    """站点最近真正发出过请求的搜索记录（新的在前；“本次任务已跳过”和本机连接池忙的不算）。"""
     return rows_to_dicts(conn.execute(
-        """SELECT status,finished_at FROM search_attempts WHERE site_id=? AND query_count>0 ORDER BY id DESC LIMIT ?""",
+        """SELECT status,finished_at FROM search_attempts
+           WHERE site_id=? AND query_count>0 AND COALESCE(error_code,'')<>'local_busy' ORDER BY id DESC LIMIT ?""",
         (site_id, limit),
     ).fetchall())
 

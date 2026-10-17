@@ -13,7 +13,8 @@ from ..config import settings
 from ..database import connect
 from ..domain.titles import normalized_download_name, strict_torrent_matches_item
 from ..queries import downloads as queries
-from ..security import sanitize_sensitive_text, signed_media_url
+from ..logs import event_logger
+from ..security import safe_error, sanitize_sensitive_text, signed_media_url
 from ..util import looks_like_series, media_kind, to_int, utc_now
 from .films import poster_url
 from .history import transfer_info
@@ -160,8 +161,8 @@ async def identify_torrents(torrents: list[dict[str, Any]]) -> None:
                     wanted.pop(torrent_hash)
             if not wanted or len(records) < HISTORY_PAGE_SIZE:
                 break
-    except Exception:
-        pass
+    except Exception as exc:
+        event_logger().warning("downloads_step_failed", extra={"stage": "history_lookup", "error": safe_error(exc)})
     slots = asyncio.Semaphore(3)
 
     async def recognize(torrent_hash: str, name: str) -> None:
@@ -308,12 +309,12 @@ async def downloads_overview() -> dict[str, Any]:
     unknown = [torrent for torrent, film in matched if film is None]
     try:
         await asyncio.wait_for(identify_torrents(unknown), timeout=IDENTIFY_TIMEOUT_SECONDS)
-    except Exception:
-        pass
+    except Exception as exc:
+        event_logger().warning("downloads_step_failed", extra={"stage": "identify_torrents", "error": safe_error(exc)})
     try:
         await asyncio.wait_for(enrich_torrent_media([str(torrent.get("hashString") or "").lower() for torrent in unknown]), timeout=IDENTIFY_TIMEOUT_SECONDS)
-    except Exception:
-        pass
+    except Exception as exc:
+        event_logger().warning("downloads_step_failed", extra={"stage": "enrich_media", "error": safe_error(exc)})
     with connect() as conn:
         media = queries.torrent_media(conn, [str(torrent.get("hashString") or "").lower() for torrent in unknown])
         # 不是经 AutoList 提交、但识别出的影片就在片单里（如手动下载的）：同样对上片单影片。

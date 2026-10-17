@@ -136,14 +136,29 @@ class ExcludedReason(Model):
     count: int
 
 
+class TransferInfo(Model):
+    """Transmission 里未完成种子的下载状况（只读）。"""
+    state: Literal["downloading", "queued", "checking", "stalled", "paused", "error"]
+    percent: Number
+    rate_bps: int
+    eta_seconds: int | None
+    peers: int
+    error: str | None
+
+
 class FilmHistoryRecord(Model):
     id: int
     title: str
     torrent_name: str
     site_name: str | None
     success: int
-    message: str
+    message: str | None
     created_at: str
+    lifecycle_status: str
+    status_label: str
+    status_reason: str
+    next_action: str
+    transfer: TransferInfo | None = None
 
 
 class FilmCleared(Model):
@@ -354,6 +369,10 @@ class ExpiredItem(Model):
     title: str
 
 
+class SubmitStatus(Model):
+    running: bool
+
+
 class SubmitResult(Model):
     submitted: int
     needs_research: int
@@ -364,14 +383,6 @@ class SubmitResult(Model):
     blocked_site: list[SubmissionNote]
 
 
-class TransferInfo(Model):
-    """Transmission 里未完成种子的下载状况（只读）。"""
-    state: Literal["downloading", "queued", "checking", "stalled", "paused", "error"]
-    percent: Number
-    rate_bps: int
-    eta_seconds: int | None
-    peers: int
-    error: str | None
 
 
 class HistoryRecord(Model):

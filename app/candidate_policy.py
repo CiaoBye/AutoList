@@ -190,6 +190,12 @@ def exclusion_overridable(reason: Any) -> bool:
     return not any(marker in text for marker in blocked)
 
 
+def short_exclusion_reason(reason: Any) -> str:
+    """放行说明里用的简短原因：去掉“不在电影策略范围”之类的套话，“WEB-DL / WEBDL”只留 WEB-DL。"""
+    text = str(reason or "").strip().replace("WEB-DL / WEBDL", "WEB-DL")
+    return text.removesuffix(" 不在电影策略范围") or "不符合入馆标准"
+
+
 def normalized_policy(value: Any) -> dict[str, Any]:
     source = value if isinstance(value, dict) else {}
     default_profiles_value = DEFAULT_POLICY.get("profiles")

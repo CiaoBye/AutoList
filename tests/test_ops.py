@@ -63,6 +63,54 @@ class SiteAutoPauseTests(SeededPlaylistTestCase):
         with connect() as conn:
             self.assertEqual(site_queries.auto_paused_site_names(conn), ["站A"])
 
+    async def test_local_pool_timeouts_never_pause_the_site(self) -> None:
+        """本机连接池忙（PoolTimeout）不是站点的问题：不计入连续失败，也不会触发自动暂停。"""
+        site = self._site()
+        for _ in range(AUTO_PAUSE_FAILURES + 2):
+            record_search_attempt(self.task_id, self.item_id, site, 1, "failed", 0, 100, "local_busy", None)
+        self.assertEqual(self._row(site)["search_enabled"], 1)
+        # 之前的本机失败也不算进后来的连续失败里。
+        for _ in range(AUTO_PAUSE_FAILURES - 1):
+            self._attempt(site, "failed")
+        self.assertEqual(self._row(site)["search_enabled"], 1)
+
+    async def test_partial_query_failure_with_no_results_is_a_failure_not_an_empty_success(self) -> None:
+        """一个检索词出错、另一个返回 0 条：不能当成“站点没有这部影片”。"""
+        import asyncio
+
+        from app.services.search import search_one_site
+
+        site = {**self._site(), "adapter": "fake", "priority": 1}
+        calls = 0
+
+        class FakeClient:
+            async def search(self, _site: dict, _title: str, _imdb: str | None = None) -> list:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise RuntimeError("boom")
+                return []
+
+        with connect() as conn:
+            item = conn.execute("SELECT * FROM playlist_items WHERE id=?", (self.item_id,)).fetchone()
+        with patch("app.services.search.wait_for_site_rate_limit", new=AsyncMock()):
+            _site_row, torrents, reason, _count, code = await search_one_site(
+                self.task_id, item, site, {"fake": FakeClient()}, asyncio.Semaphore(1),
+                [("Movie", "tt1", "imdb"), ("Movie", None, "title")],
+            )
+        self.assertEqual(torrents, [])
+        self.assertIsNotNone(reason)
+        self.assertIsNotNone(code)
+
+    async def test_pool_timeout_is_classified_as_local_busy(self) -> None:
+        import httpx
+
+        from app.services.search import classify_search_error
+
+        code, message = classify_search_error(httpx.PoolTimeout(""))
+        self.assertEqual(code, "local_busy")
+        self.assertIn("本机", message)
+
     async def test_recent_success_prevents_pausing(self) -> None:
         site = self._site()
         self._attempt(site, "success")

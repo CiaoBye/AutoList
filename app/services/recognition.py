@@ -12,6 +12,8 @@ from ..candidate_policy import analyze as analyze_policy_candidate
 from ..clients import AIRecognitionClient, TMDBClient
 from ..config import settings
 from ..database import connect
+from ..logs import event_logger
+from ..security import safe_error
 from ..domain.titles import meaningful_title, normalized_title_text
 from ..util import to_int, utc_now
 
@@ -268,7 +270,8 @@ async def backfill_chinese_titles(limit: int = 15) -> int:
     for row in todo[:limit]:
         try:
             title = chinese_title_from_translations(await TMDBClient().movie_translations(to_int(row["tmdb_id"])))
-        except Exception:
+        except Exception as exc:
+            event_logger().warning("localize_title_failed", extra={"stage": "localize", "error": safe_error(exc)})
             continue  # TMDB 暂时不可用：下次同步再试
         with connect() as conn:
             if title:

@@ -12,7 +12,7 @@ from ..config import settings
 from ..database import connect
 from ..domain.titles import canonical_item_title, canonical_item_year
 from ..logs import event_logger
-from ..queries.films import film_history, film_item, playlist_items, playlist_summaries, search_summary
+from ..queries.films import film_item, playlist_items, playlist_summaries, search_summary
 from ..queries.search import insert_search_task, item_in_active_search
 from ..queries.sites import searchable_site_ids, site_display_rows
 from ..schemas import FilmsUpgradePayload, FilmTmdbPayload
@@ -30,6 +30,7 @@ from ..services.films import (
     status_counts,
     store_library_state,
 )
+from ..services.history import projected_download_history
 from ..services.library import hydrate_recent_emby_posters, library_details
 from ..services.recognition import localize_media, recognize_item
 from ..services.search import begin_search_task_slot, run_search
@@ -114,11 +115,12 @@ async def film_detail(item_id: int) -> dict[str, Any]:
             raise HTTPException(404, "影片不存在")
         candidate_rows = latest_candidate_rows(conn, [item_id]).get(item_id, [])
         site_rows = site_display_rows(conn)
-        history = film_history(conn, item_id)
         search = search_summary(conn, item_id)
         search_sites = len(searchable_site_ids(conn))
         searching_now = item_in_active_search(conn, item["playlist_id"], item_id)
     await hydrate_recent_emby_posters([item])
+    # 与馆志的提交记录用同一套状态投影，抽屉与馆志看到的状态一致。
+    history = await projected_download_history(limit=20, item_id=item_id)
     film = (await project_films([item]))[0]
     versions = await _library_versions(item) if film["library_state"] == "in_library" else []
     if versions and _best_tier(versions) != item.get("library_tier"):

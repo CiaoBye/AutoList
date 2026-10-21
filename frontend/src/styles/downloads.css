@@ -299,3 +299,9 @@
   color: inherit;
   opacity: 0.7;
 }
+
+/* Tracker 报错：站点临时不可用，不算种子出错，只用小字提示。 */
+.download-tracker {
+  color: var(--st-candidates-fg);
+  font-size: var(--fs-xs);
+}

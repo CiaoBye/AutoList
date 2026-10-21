@@ -324,3 +324,55 @@ class SyncEventResilienceTests(IsolatedAppTestCase):
         self.assertTrue(short.endswith("ValueError: the real cause"))
         self.assertLess(len(short), TRACEBACK_HEAD + TRACEBACK_TAIL + 100)
         self.assertEqual(_traceback_text("short"), "short")
+
+
+class CookieCloudBackoffTests(IsolatedAppTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        from app.services import cookiecloud
+
+        cookiecloud.reset_pull_clock()
+        self.addCleanup(cookiecloud.reset_pull_clock)
+
+    def test_failures_back_off_and_success_resets(self) -> None:
+        from app.services import cookiecloud
+
+        settings.cookiecloud_interval_minutes = 60
+        self.assertTrue(cookiecloud.pull_due())
+        delays = [cookiecloud.record_pull_failure()[1] for _ in range(7)]
+        self.assertEqual(delays, [1, 5, 15, 30, 60, 60, 60])
+        self.assertEqual(cookiecloud.failure_count(), 7)
+        self.assertFalse(cookiecloud.pull_due())  # 退避等待中，不再每分钟重试
+        self.assertEqual(cookiecloud.retry_in_minutes(), 60)
+        with patch("app.services.cookiecloud.time.monotonic", return_value=time.monotonic() + 61 * 60):
+            self.assertTrue(cookiecloud.pull_due())
+        cookiecloud.reset_pull_clock()
+        self.assertEqual((cookiecloud.failure_count(), cookiecloud.retry_in_minutes()), (0, None))
+
+    def test_failure_warnings_are_sparse(self) -> None:
+        from app.services.cookiecloud import should_log_failure
+
+        logged = [count for count in range(1, 100) if should_log_failure(count)]
+        self.assertEqual(logged, [1, 3, 6, 24, 48, 72, 96])
+
+    async def test_successful_pull_clears_the_failure_state(self) -> None:
+        from app.services import cookiecloud
+
+        cookiecloud.record_pull_failure()
+        with patch("app.services.cookiecloud.fetch_cookiecloud", new=AsyncMock(return_value={"cookie_data": {}})), \
+             patch("app.services.cookiecloud.cookie_groups", return_value={}), \
+             patch("app.services.sites.apply_cookie_groups", return_value={"updated": [], "unchanged": 0}):
+            await cookiecloud.pull_cookiecloud("manual")
+        self.assertEqual(cookiecloud.failure_count(), 0)
+
+
+class TrackerErrorDownloadsTests(IsolatedAppTestCase):
+    def test_download_item_carries_tracker_error_without_marking_it_failed(self) -> None:
+        from app.services.downloads import download_item
+
+        torrent = {
+            "hashString": "a" * 40, "name": "Movie.2020.1080p", "status": 6, "percentDone": 1, "totalSize": 5 * 1024**3,
+            "error": 2, "errorString": "Tracker HTTP response 522 (Unknown Error)", "labels": ["猫站"],
+        }
+        item = download_item(torrent, None)
+        self.assertEqual((item["state"], item["error"], item["tracker_error"]), ("seeding", None, "HTTP 522"))

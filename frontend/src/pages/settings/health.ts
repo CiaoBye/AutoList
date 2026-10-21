@@ -1,5 +1,5 @@
-import { useMemo } from "preact/hooks";
-import { api } from "../../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { api, ApiError } from "../../api";
 import { useLoad, type Loadable } from "../../hooks";
 import type { CookieCloudStatus, LogEvent, ProviderStatus, RuntimeSettings, Site } from "../../types";
 
@@ -34,20 +34,53 @@ export const isRecent = (event: LogEvent): boolean => {
   return !Number.isNaN(time) && Date.now() - time < DAY_MS;
 };
 
+// 上一次的检测结果：再次进入设置时先显示它，后台重新检测后替换。
+let lastServices: Record<string, ProviderStatus> | null = null;
+
+/** 各服务分别、同时检测：快的服务先出结果，不必等最慢的那个（Transmission 忙时一次检测要十几秒）。 */
+function useServiceChecks(): Loadable<Record<string, ProviderStatus>> {
+  const [data, setData] = useState<Record<string, ProviderStatus> | null>(lastServices);
+  const [loading, setLoading] = useState(true);
+  const runRef = useRef(0);
+  const reload = useCallback(async () => {
+    const run = ++runRef.current;
+    setLoading(true);
+    const merge = (part: Record<string, ProviderStatus>) => {
+      if (run !== runRef.current) return;
+      setData((current) => {
+        lastServices = { ...(current || {}), ...part };
+        return lastServices;
+      });
+    };
+    await Promise.all(
+      CHECKED_SERVICES.map(async ({ key }) => {
+        try {
+          merge(await api<Record<string, ProviderStatus>>(`/api/settings/test?provider=${key}`, { method: "POST", timeoutMs: 45000 }));
+        } catch (error) {
+          merge({ [key]: { ok: false, configured: true, message: error instanceof ApiError ? error.message : "检测失败" } as ProviderStatus });
+        }
+      }),
+    );
+    if (run === runRef.current) setLoading(false);
+  }, []);
+  useEffect(() => {
+    void reload();
+    return () => {
+      runRef.current += 1;
+    };
+  }, []);
+  return { data, error: null, loading, reload };
+}
+
 /** 设置页各分区共用的健康状况：导航上的异常计数与概览页都读这里，只在进入设置时请求一次。 */
 export function useSettingsHealth(): SettingsHealth {
-  const services = useLoad<Record<string, ProviderStatus>>(
-    (signal) => api<Record<string, ProviderStatus>>("/api/settings/test", { method: "POST", signal, timeoutMs: 45000 }),
-    [],
-    undefined,
-    "settings-test",
-  );
+  const services = useServiceChecks();
   const sites = useLoad<Site[]>((signal) => api<Site[]>("/api/sites", { signal }), [], undefined, "sites");
   const cookiecloud = useLoad<CookieCloudStatus>((signal) => api<CookieCloudStatus>("/api/cookiecloud/status", { signal }), [], undefined, "cookiecloud");
   const settings = useLoad<RuntimeSettings>((signal) => api<RuntimeSettings>("/api/settings", { signal }), [], undefined, "settings");
   const problems = useLoad<LogEvent[]>((signal) => api<LogEvent[]>("/api/logs/events?limit=50&level=WARNING,ERROR", { signal }), [], undefined, "problems");
 
-  const checkedAt = useMemo(() => (services.data ? new Date() : null), [services.data]);
+  const checkedAt = useMemo(() => (!services.loading && services.data ? new Date() : null), [services.loading]);
   const checked = Object.values(services.data || {});
   const enabledSites = (sites.data || []).filter((site) => site.enabled);
   return {

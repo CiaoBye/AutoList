@@ -32,6 +32,11 @@ T = TypeVar("T")
 _pull_lock = asyncio.Lock()
 _last_pull_monotonic: float | None = None
 
+# 定时拉取失败后的退避：连续失败越多等得越久（分钟），封顶一小时；拉取成功后清零。
+FAILURE_BACKOFF_MINUTES = (1, 5, 15, 30, 60)
+_failures = 0
+_retry_after: float | None = None
+
 
 def cookiecloud_configured() -> bool:
     return bool(settings.cookiecloud_url and settings.cookiecloud_password and cookiecloud_key_valid())
@@ -49,13 +54,42 @@ def pull_due() -> bool:
     minutes = pull_interval_minutes()
     if minutes <= 0:
         return False  # 只在 Cookie 失效或手动同步时拉取
+    if _retry_after is not None and time.monotonic() < _retry_after:
+        return False  # 上次定时拉取失败，还在退避等待中
     return _last_pull_monotonic is None or time.monotonic() - _last_pull_monotonic >= minutes * 60
 
 
 def reset_pull_clock() -> None:
     """设置变更或测试时清除上次拉取的时间，下一轮定时任务会立即拉取。"""
-    global _last_pull_monotonic
+    global _last_pull_monotonic, _failures, _retry_after
     _last_pull_monotonic = None
+    _failures, _retry_after = 0, None
+
+
+def failure_count() -> int:
+    """定时拉取连续失败的次数（拉取成功后清零）。"""
+    return _failures
+
+
+def retry_in_minutes() -> int | None:
+    """距离下一次重试还有几分钟；没有在退避时为 None。"""
+    if _retry_after is None:
+        return None
+    return max(0, round((_retry_after - time.monotonic()) / 60))
+
+
+def record_pull_failure() -> tuple[int, int]:
+    """定时拉取失败：记下失败次数并安排下一次重试，返回（连续失败次数，多少分钟后重试）。"""
+    global _failures, _retry_after
+    _failures += 1
+    delay = FAILURE_BACKOFF_MINUTES[min(_failures, len(FAILURE_BACKOFF_MINUTES)) - 1]
+    _retry_after = time.monotonic() + delay * 60
+    return _failures, delay
+
+
+def should_log_failure(count: int) -> bool:
+    """失败只在几个节点记警告（第 1、3、6 次，之后约每天一次），避免每次重试都刷一条。"""
+    return count in (1, 3, 6) or (count > 6 and count % 24 == 0)
 
 
 def _reason(exc: Exception, key: str) -> str:
@@ -144,11 +178,12 @@ async def refresh_expired_cookie(site: dict[str, Any]) -> bool:
 
 
 async def _pull_unlocked(origin: str, site_id: int | None = None) -> dict[str, Any]:
-    global _last_pull_monotonic
+    global _last_pull_monotonic, _failures, _retry_after
     from .sites import apply_cookie_groups
 
     payload = await fetch_cookiecloud()
     _last_pull_monotonic = time.monotonic()
+    _failures, _retry_after = 0, None
     return apply_cookie_groups(cookie_groups(payload), site_id, origin=origin)
 
 

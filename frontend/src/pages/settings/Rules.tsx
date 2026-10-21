@@ -53,7 +53,7 @@ const VERDICT: Record<string, { text: string; className: string }> = {
   excluded: { text: "不能入馆", className: "is-bad" },
 };
 
-/** 标题试算：右侧固定，规则或输入变化后自动按当前页面上的规则重算。 */
+/** 标题试算：放在页面最上面，规则或输入变化后自动按当前页面上的规则重算。 */
 function Trial({ rules, valid, order }: { rules: Policy | null; valid: boolean; order: string[] }) {
   const [trial, setTrial] = useState({ title: "", seeders: "10", free: false });
   const [preview, setPreview] = useState<{ result?: CandidateAnalysis; error?: string } | null>(null);
@@ -95,7 +95,7 @@ function Trial({ rules, valid, order }: { rules: Policy | null; valid: boolean; 
 
   return (
     <section class="card setting-card rules-trial" aria-labelledby="trial-title">
-      <CardHead id="trial-title" title="标题试算" />
+      <CardHead id="trial-title" title="试一试" note="粘贴一个发布名，看它按下面的规则能不能入馆" />
       <div class="setting-card-body">
         <div class="rules-trial-inputs">
           <label class="field">
@@ -141,6 +141,155 @@ function Trial({ rules, valid, order }: { rules: Policy | null; valid: boolean; 
   );
 }
 
+/** 制作组输入：逗号或空格分隔；输入时按词表补全，词表里没有的组名标黄提示。 */
+function GroupField({ id, value, known, label, invalid, onChange }: {
+  id: string; value: string; known: Set<string>; label: string; invalid: boolean; onChange: (value: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const groups = splitGroups(value);
+  const last = (value.split(/[,，\s]+/).pop() || "").trim().toUpperCase();
+  const taken = new Set(groups);
+  const suggestions = focused && last
+    ? [...known].filter((name) => name.startsWith(last) && name !== last && !taken.has(name)).slice(0, 6)
+    : [];
+  const complete = (name: string) => {
+    const head = value.replace(/[^,，\s]*$/, "");
+    onChange(`${head}${name}, `);
+  };
+  return (
+    <span class="group-field">
+      <input
+        id={id}
+        class="mono"
+        value={value}
+        aria-invalid={invalid}
+        placeholder="制作组，逗号或空格分隔"
+        title={label}
+        autocomplete="off"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onInput={(event) => onChange((event.target as HTMLInputElement).value)}
+      />
+      {suggestions.length ? (
+        <span class="group-suggest" role="listbox" aria-label="词表里的制作组">
+          {suggestions.map((name) => (
+            <button key={name} class="group-chip" type="button" role="option" aria-selected="false" onMouseDown={(event) => { event.preventDefault(); complete(name); }}>
+              {name}
+            </button>
+          ))}
+        </span>
+      ) : null}
+      {groups.length ? (
+        <span class="group-chips">
+          {groups.map((name) => (
+            <span
+              key={name}
+              class={`group-chip${known.has(name) ? "" : " is-unknown"}`}
+              title={known.has(name) ? undefined : "词表里没有这个制作组；若由自定义规则识别可忽略"}
+            >
+              {name}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** 分辨率优先顺序：按先后排的小标签，可前移、后移、移除，再从没用到的分辨率里加回来。 */
+function ResolutionOrder({ order, valid, onChange }: { order: string[]; valid: boolean; onChange: (next: string[]) => void }) {
+  const move = (index: number, step: number) => {
+    const next = [...order];
+    const target = index + step;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  };
+  const unused = RESOLUTIONS.filter((item) => !order.includes(item));
+  return (
+    <span class="order-chips" role="group" aria-label="分辨率优先顺序">
+      {order.map((value, index) => (
+        <span key={value} class="order-chip">
+          <span class="order-rank">{index + 1}</span>
+          <strong class="mono">{value}</strong>
+          <button class="order-btn" type="button" aria-label={`${value} 前移`} disabled={index === 0} onClick={() => move(index, -1)}>←</button>
+          <button class="order-btn" type="button" aria-label={`${value} 后移`} disabled={index === order.length - 1} onClick={() => move(index, 1)}>→</button>
+          <button class="order-btn" type="button" aria-label={`移除 ${value}`} disabled={order.length <= 1} onClick={() => onChange(order.filter((item) => item !== value))}>×</button>
+        </span>
+      ))}
+      {unused.map((value) => (
+        <button key={value} class="order-add" type="button" aria-label={`加入 ${value}`} onClick={() => onChange([...order, value])}>
+          + {value}
+        </button>
+      ))}
+      {valid ? null : <span class="text-issue">分辨率顺序不能重复</span>}
+    </span>
+  );
+}
+
+/** 自定义制作组规则：平时只占两行，聚焦或有内容时展开；每行都按正则检查。 */
+function CustomRules({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [focused, setFocused] = useState(false);
+  const bad = value.split("\n").map((line) => line.trim()).filter(Boolean).filter((line) => {
+    try {
+      new RegExp(line, "i");
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  return (
+    <label class="field">
+      <span>自定义制作组规则</span>
+      <textarea
+        rows={focused || value ? 4 : 2}
+        class="mono"
+        value={value}
+        aria-invalid={bad.length > 0}
+        placeholder={"例如：MyGroup(?:HD|WEB)?"}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onInput={(event) => onChange((event.target as HTMLTextAreaElement).value)}
+      />
+      {bad.length ? (
+        <small class="field-hint text-issue">有 {bad.length} 行不是有效的正则：{bad[0]}</small>
+      ) : (
+        <small class="field-hint">每行一条正则，不区分大小写；会拒绝可能导致性能问题的写法。</small>
+      )}
+    </label>
+  );
+}
+
+/** 内置制作组词表：默认折叠，可搜索；已被首选或保底使用的组高亮。 */
+function Vocabulary({ names, usage }: { names: string[]; usage: Map<string, "preferred" | "fallback"> }) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toUpperCase();
+  const shown = needle ? names.filter((name) => name.toUpperCase().includes(needle)) : names;
+  const used = names.filter((name) => usage.has(name.toUpperCase())).length;
+  return (
+    <details class="vocab">
+      <summary class="muted">查看内置制作组（{names.length} 个，{used} 个已在上面使用）</summary>
+      <div class="vocab-body">
+        <input type="search" value={query} placeholder="搜索制作组" aria-label="搜索内置制作组" onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
+        <p class="muted settings-note">
+          <span class="badge st-in_library">首选使用</span> <span class="badge st-candidates">保底使用</span> <span class="badge st-missing">未使用</span>
+        </p>
+        <div class="chip-cloud">
+          {shown.map((name) => {
+            const tier = usage.get(name.toUpperCase());
+            return (
+              <span key={name} class={`badge ${tier === "preferred" ? "st-in_library" : tier === "fallback" ? "st-candidates" : "st-missing"}`}>
+                {name}
+              </span>
+            );
+          })}
+          {shown.length ? null : <span class="muted">没有匹配的制作组</span>}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export function Rules() {
   const config = useLoad<{ candidate_policy?: string; candidate_limit?: string }>((signal) => api("/api/config", { signal }), []);
   const catalog = useLoad<ReleaseGroupCatalog>((signal) => api<ReleaseGroupCatalog>("/api/config/release-groups", { signal }), []);
@@ -177,6 +326,15 @@ export function Rules() {
 
   const { policy, groupText, customText } = draft;
   const order = policy.resolution_order;
+  const known = new Set((catalog.data?.builtin_names || []).map((name) => name.toUpperCase()));
+  // 词表里的组被哪一档使用：首选（推荐档）优先于保底。
+  const usage = new Map<string, "preferred" | "fallback">();
+  for (const profile of rules.profiles) {
+    if (!profile.enabled) continue;
+    for (const name of profile.groups) {
+      if (profile.tier === 1 || !usage.has(name)) usage.set(name, profile.tier === 1 ? "preferred" : "fallback");
+    }
+  }
   // 基于最新草稿修改，避免连续操作时用到旧值。
   const update = (change: (current: Draft) => Draft) => setDraft((current) => (current ? change(current) : current));
   const updatePolicy = (change: (current: Policy) => Policy) => update((current) => ({ ...current, policy: change(current.policy) }));
@@ -198,9 +356,10 @@ export function Rules() {
       <SectionHead title="馆规" />
 
       <div class="rules-layout">
+        <Trial rules={rules} valid={valid} order={order} />
         <form class="rules-main" onSubmit={save}>
           <section class="card setting-card" aria-labelledby="rules-exclusions">
-            <CardHead id="rules-exclusions" step={1} title="硬性排除" />
+            <CardHead id="rules-exclusions" title="硬性排除" note="点击切换：红色 = 排除，划线 = 已放开" />
             <div class="setting-card-body">
               <div class="rule-tags">
                 {policy.hard_exclusions.map((rule, index) => (
@@ -209,6 +368,7 @@ export function Rules() {
                     class="rule-tag"
                     type="button"
                     aria-pressed={rule.enabled}
+                    title={rule.enabled ? "已排除，点击放开" : "已放开，点击恢复排除"}
                     onClick={() =>
                       updatePolicy((current) => ({ ...current, hard_exclusions: replaceAt(current.hard_exclusions, index, (item) => ({ ...item, enabled: !item.enabled })) }))
                     }
@@ -217,14 +377,14 @@ export function Rules() {
                   </button>
                 ))}
               </div>
-              <p class="muted settings-note">
-                固定排除：0 人做种、制作组未识别、多分辨率合集、制作组与编码不符。
+              <p class="muted settings-note rules-fixed">
+                不可调整的固定排除：0 人做种、制作组未识别、多分辨率合集、制作组与编码不符。
               </p>
             </div>
           </section>
 
           <section class="card setting-card" aria-labelledby="rules-profiles">
-            <CardHead id="rules-profiles" step={2} title="允许组合" />
+            <CardHead id="rules-profiles" title="允许组合" />
             {policy.profiles.map((profile, index) => {
               const empty = splitGroups(groupText[profile.id] ?? "").length === 0;
               return (
@@ -239,17 +399,13 @@ export function Rules() {
                     </small>
                   </label>
                   <span class="setting-row-control">
-                    <input
+                    <GroupField
                       id={`profile-${profile.id}`}
-                      class="mono"
                       value={groupText[profile.id] ?? ""}
-                      aria-invalid={empty}
-                      placeholder="制作组，逗号或空格分隔"
-                      title="制作组，逗号或空格分隔"
-                      onInput={(event) => {
-                        const value = (event.target as HTMLInputElement).value;
-                        update((current) => ({ ...current, groupText: { ...current.groupText, [profile.id]: value } }));
-                      }}
+                      known={known}
+                      label="制作组，逗号或空格分隔"
+                      invalid={empty}
+                      onChange={(value) => update((current) => ({ ...current, groupText: { ...current.groupText, [profile.id]: value } }))}
                     />
                     <input
                       class="switch"
@@ -269,25 +425,14 @@ export function Rules() {
           </section>
 
           <section class="card setting-card" aria-labelledby="rules-order">
-            <CardHead id="rules-order" step={3} title="分辨率与数量" />
+            <CardHead id="rules-order" title="分辨率与数量" />
             <div class="setting-row setting-row-field">
               <span class="setting-row-text">
                 <strong>分辨率优先顺序</strong>
-                <small class={orderValid ? undefined : "text-issue"}>{orderValid ? "" : "分辨率顺序不能重复"}</small>
+                <small>排在前面的分辨率优先入选</small>
               </span>
               <span class="setting-row-control rules-order">
-                {order.map((value, index) => (
-                  <select key={index} aria-label={`第 ${index + 1} 优先`} aria-invalid={!orderValid} value={value} onChange={(event) => {
-                      const value = (event.target as HTMLSelectElement).value;
-                      updatePolicy((current) => ({ ...current, resolution_order: replaceAt(current.resolution_order, index, () => value) }));
-                    }}>
-                    {RESOLUTIONS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                ))}
+                <ResolutionOrder order={order} valid={orderValid} onChange={(next) => updatePolicy((current) => ({ ...current, resolution_order: next }))} />
               </span>
             </div>
             <div class="setting-row">
@@ -313,42 +458,17 @@ export function Rules() {
           <section class="card setting-card" aria-labelledby="rules-groups">
             <CardHead
               id="rules-groups"
-              step={4}
               title="制作组词表"
               note={catalog.data ? `内置 ${catalog.data.builtin_names.length} 个制作组（${catalog.data.builtin_count} 条识别规则），自定义 ${catalog.data.custom_count} 条` : "正在读取词表……"}
             />
             <div class="setting-card-body">
-              <label class="field">
-                <span>自定义制作组规则</span>
-                <textarea
-                  rows={4}
-                  class="mono"
-                  value={customText}
-                  placeholder={"例如：MyGroup(?:HD|WEB)?"}
-                  onInput={(event) => {
-                    const value = (event.target as HTMLTextAreaElement).value;
-                    update((current) => ({ ...current, customText: value }));
-                  }}
-                />
-                <small class="field-hint">每行一条正则，不区分大小写；会拒绝可能导致性能问题的写法。</small>
-              </label>
-              {catalog.data ? (
-                <details>
-                  <summary class="muted">查看内置制作组（{catalog.data.builtin_names.length} 个）</summary>
-                  <div class="chip-cloud">
-                    {catalog.data.builtin_names.map((name) => (
-                      <span key={name} class="badge st-missing">
-                        {name}
-                      </span>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
+              <CustomRules value={customText} onChange={(value) => update((current) => ({ ...current, customText: value }))} />
+              {catalog.data ? <Vocabulary names={catalog.data.builtin_names} usage={usage} /> : null}
             </div>
           </section>
 
-          <SettingSwitch id="rules-upgrade" step={5} title="升级画质" label="启用升级画质" hint="关闭后停用书目、遴选、影片详情里的升级入口" field="upgrade_enabled" />
-          <SettingSwitch id="rules-slow" step={6} title="搜索省请求" label="慢站点只在候选不足时才搜" hint="平均每个检索词超过 6 秒的站点，其他站点找不到足够候选时才搜" field="search_slow_as_supplement" />
+          <SettingSwitch id="rules-upgrade" title="升级画质" label="启用升级画质" hint="关闭后停用书目、遴选、影片详情里的升级入口" field="upgrade_enabled" />
+          <SettingSwitch id="rules-slow" title="搜索省请求" label="慢站点只在候选不足时才搜" hint="平均每个检索词超过 6 秒的站点，其他站点找不到足够候选时才搜" field="search_slow_as_supplement" />
 
           <div class={`card save-bar${dirty ? " is-dirty" : ""}`}>
             <DirtyNote dirty={dirty} onReset={() => setDraft(draftOf(saved))} />
@@ -357,23 +477,21 @@ export function Rules() {
             </button>
           </div>
         </form>
-
-        <Trial rules={rules} valid={valid} order={order} />
       </div>
     </div>
   );
 }
 
 /** 馆规页的一个即时保存的开关：改动立刻写入设置，不用再点保存。 */
-function SettingSwitch({ id, step, title, label, hint, field }: {
-  id: string; step: number; title: string; label: string; hint: string; field: "upgrade_enabled" | "search_slow_as_supplement";
+function SettingSwitch({ id, title, label, hint, field }: {
+  id: string; title: string; label: string; hint: string; field: "upgrade_enabled" | "search_slow_as_supplement";
 }) {
   const { settings } = useSettingsForm([field]);
   const { busy, run } = useAction();
   const enabled = settings.data?.[field] !== false;
   return (
     <section class="card setting-card" aria-labelledby={id}>
-      <CardHead id={id} step={step} title={title} />
+      <CardHead id={id} title={title} />
       {settings.data ? (
         <label class="setting-row">
           <span class="setting-row-text">

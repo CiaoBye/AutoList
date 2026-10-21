@@ -26,7 +26,7 @@ from .sync import reconcile, sync_due
 from .recognition import persist_tmdb_item, recognize_item
 from .imports import normalize_import_items
 from .search import begin_search_task_slot, run_search, searchable_playlist_items
-from .cookiecloud import cookiecloud_configured, pull_cookiecloud, pull_due
+from .cookiecloud import cookiecloud_configured, failure_count, pull_cookiecloud, pull_due, record_pull_failure, should_log_failure
 from . import backups as backup_service
 from .sites import refresh_stale_site_account_stats
 
@@ -531,8 +531,14 @@ async def sync_scheduler() -> None:
                 await refresh_stale_site_account_stats()
                 # 定时从 CookieCloud 拉取站点 Cookie（间隔见设置 cookiecloud_interval_minutes）。
                 if cookiecloud_configured() and pull_due():
+                    failures_before = failure_count()
                     try:
                         applied = await pull_cookiecloud("schedule")
+                        if failures_before:
+                            event_logger().info(
+                                "scheduler_cookiecloud_recovered",
+                                extra={"detail": f"CookieCloud 已恢复，此前连续失败 {failures_before} 次"},
+                            )
                         if applied["updated"]:
                             event_logger().info(
                                 "scheduler_cookiecloud_synced",
@@ -544,7 +550,12 @@ async def sync_scheduler() -> None:
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
-                        event_logger().warning("scheduler_cookiecloud_sync_failed", extra={"error": safe_error(exc)})
+                        count, delay = record_pull_failure()
+                        if should_log_failure(count):
+                            event_logger().warning(
+                                "scheduler_cookiecloud_sync_failed",
+                                extra={"error": safe_error(exc), "count": count, "detail": f"连续失败 {count} 次，{delay} 分钟后重试"},
+                            )
                 # 对齐 Transmission、MoviePilot、Emby：手动添加的下载、整理完成与入馆都靠它发现（间隔见 sync.SYNC_INTERVAL_SECONDS）。
                 if sync_due():
                     try:

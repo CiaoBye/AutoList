@@ -271,6 +271,7 @@ def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: d
         "added_at": _iso(torrent.get("addedDate")),
         "done_at": _iso(torrent.get("doneDate")),
         "error": info["error"],
+        "tracker_error": info.get("tracker_error"),
     }
 
 
@@ -332,6 +333,7 @@ async def downloads_overview() -> dict[str, Any]:
     ]
     items.sort(key=lambda item: (STATE_ORDER[item["state"]], -(datetime.fromisoformat(item["added_at"]).timestamp() if item["added_at"] else 0)))
     counts = {state: sum(1 for item in items if item["state"] == state) for state in STATES}
+    counts["tracker_error"] = sum(1 for item in items if item.get("tracker_error"))
     result = {
         "configured": True, "error": None, "items": items, "web_url": client.web_url(), "checked_at": utc_now(),
         "summary": {

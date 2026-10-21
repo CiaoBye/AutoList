@@ -424,6 +424,8 @@ class DownloadItem(Model):
     added_at: str | None
     done_at: str | None
     error: str | None
+    # Tracker 报错（如 HTTP 522）：站点临时不可用，不影响下载 / 做种状态。
+    tracker_error: str | None = None
 
 
 class DownloadSummary(Model):
@@ -706,6 +708,8 @@ class CookieCloudStatus(Model):
     url: str
     pull_interval_minutes: int
     last_sync: CookieSync | None
+    failing_count: int = 0
+    retry_in_minutes: int | None = None
 
 
 # ---------- 片单管理 ----------

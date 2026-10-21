@@ -65,6 +65,126 @@
   color: var(--issue-fg);
 }
 
+/* 已放开的排除项：虚线、划线，一眼看出现在不排除。 */
+.rule-tag[aria-pressed="false"] {
+  border-style: dashed;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.rules-fixed {
+  margin: var(--space-3) 0 0;
+}
+
+/* 制作组输入：输入框下面是补全建议与解析后的小标签。 */
+.group-field {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.group-suggest,
+.group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.group-chip {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+}
+
+button.group-chip {
+  cursor: pointer;
+}
+
+.group-chip.is-unknown {
+  border-color: transparent;
+  background: var(--st-candidates-bg);
+  color: var(--st-candidates-fg);
+}
+
+/* 分辨率顺序：按先后排的小标签。 */
+.order-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  min-height: var(--control-h-s);
+}
+
+.order-rank {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.order-btn,
+.order-add {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.order-btn {
+  min-width: var(--control-h-s);
+  min-height: var(--control-h-s);
+}
+
+.order-btn:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.4;
+}
+
+.order-add {
+  padding: 0 var(--space-2);
+  min-height: var(--control-h-s);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
+  color: var(--muted);
+}
+
+.order-btn:focus-visible,
+.order-add:focus-visible,
+.group-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 内置制作组词表：折叠，里面可搜索。 */
+.vocab summary {
+  cursor: pointer;
+}
+
+.vocab-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
 .rule-tag:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

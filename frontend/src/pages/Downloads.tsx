@@ -8,7 +8,7 @@ import { href, navigate, type Route } from "../router";
 import type { DownloadItem, DownloadsPage } from "../types";
 
 type State = DownloadItem["state"];
-type Filter = "all" | "active" | "queued" | "stalled" | "paused" | "error" | "seeding" | "completed";
+type Filter = "all" | "active" | "queued" | "stalled" | "paused" | "error" | "tracker" | "seeding" | "completed";
 
 const STATE_LABELS: Record<State, { label: string; className: string }> = {
   downloading: { label: "下载中", className: "is-ok" },
@@ -21,13 +21,14 @@ const STATE_LABELS: Record<State, { label: string; className: string }> = {
   completed: { label: "已完成", className: "is-done" },
 };
 
-const FILTERS: { id: Filter; label: string; states: State[] }[] = [
+const FILTERS: { id: Filter; label: string; states: State[]; /** 不按状态、按其他条件筛选时给出（Tracker 异常不改变下载状态）。 */ match?: (item: DownloadItem) => boolean }[] = [
   { id: "all", label: "全部", states: [] },
   { id: "active", label: "下载中", states: ["downloading", "checking"] },
   { id: "queued", label: "排队", states: ["queued"] },
   { id: "stalled", label: "停滞", states: ["stalled"] },
   { id: "paused", label: "暂停", states: ["paused"] },
   { id: "error", label: "出错", states: ["error"] },
+  { id: "tracker", label: "Tracker 异常", states: [], match: (item) => Boolean(item.tracker_error) },
   { id: "seeding", label: "做种", states: ["seeding"] },
   { id: "completed", label: "已完成", states: ["completed"] },
 ];
@@ -48,8 +49,9 @@ const posterSeed = (hash: string): number => parseInt(hash.slice(0, 6), 16) || 0
 
 const matches = (item: DownloadItem, filter: Filter, kind: Kind, query: string): boolean => {
   if (kindOf(item) !== kind) return false;
-  const states = FILTERS.find((entry) => entry.id === filter)?.states || [];
-  if (states.length && !states.includes(item.state)) return false;
+  const entry = FILTERS.find((candidate) => candidate.id === filter);
+  if (entry?.match && !entry.match(item)) return false;
+  if (entry?.states.length && !entry.states.includes(item.state)) return false;
   if (!query) return true;
   const text = `${item.film_title || ""} ${item.name} ${item.site || ""}`.toLowerCase();
   return text.includes(query.toLowerCase());
@@ -114,6 +116,7 @@ function DownloadRow({ item }: { item: DownloadItem }) {
           {item.added_at ? <span class="muted">添加于 {formatTime(item.added_at)}</span> : null}
         </span>
         {item.error ? <span class="notice notice-bad download-error">Transmission 报错：{item.error}</span> : null}
+        {item.tracker_error ? <span class="download-tracker" title="Tracker 返回了错误，多是站点临时不可用，不影响做种">Tracker {item.tracker_error}</span> : null}
       </div>
     </li>
   );
@@ -160,7 +163,9 @@ export function Downloads({ route }: { route: Route }) {
   const kindItems = items.filter((item) => kindOf(item) === kind);
   const kindCount = (id: Kind) => items.filter((item) => kindOf(item) === id).length;
   const countFor = (entry: (typeof FILTERS)[number]) =>
-    entry.states.length ? kindItems.filter((item) => entry.states.includes(item.state)).length : kindItems.length;
+    entry.match
+      ? kindItems.filter(entry.match).length
+      : entry.states.length ? kindItems.filter((item) => entry.states.includes(item.state)).length : kindItems.length;
   const attention = (counts.stalled || 0) + (counts.error || 0) + (counts.paused || 0);
 
   const setQuery = (value: string) => {
@@ -235,7 +240,7 @@ export function Downloads({ route }: { route: Route }) {
             {FILTERS.map((entry) => (
               <a
                 key={entry.id}
-                class={`chip${(entry.id === "stalled" || entry.id === "error") && countFor(entry) ? " chip-issue" : ""}`}
+                class={`chip${(entry.id === "stalled" || entry.id === "error") && countFor(entry) ? " chip-issue" : ""}${entry.id === "tracker" && countFor(entry) ? " chip-upgrade" : ""}`}
                 aria-current={filter === entry.id ? "true" : undefined}
                 href={link({ state: entry.id, page: 1 })}
               >

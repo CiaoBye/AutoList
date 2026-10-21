@@ -49,8 +49,11 @@ export function CookieCloudPanel({ health, open }: { health: SettingsHealth; ope
         {results.cookiecloud ? (
           <ProviderBadge status={results.cookiecloud} />
         ) : cc ? (
-          <span class={`badge ${cc.configured ? (last ? "st-in_library" : "st-unchecked") : "st-missing"}`}>
-            {cc.configured ? (last ? "正常" : "等待首次拉取") : "未配置"}
+          <span
+            class={`badge ${cc.configured ? (cc.failing_count ? "st-issue" : last ? "st-in_library" : "st-unchecked") : "st-missing"}`}
+            title={cc.failing_count ? `定时拉取连续失败 ${cc.failing_count} 次${cc.retry_in_minutes != null ? `，约 ${cc.retry_in_minutes} 分钟后重试` : ""}` : undefined}
+          >
+            {cc.configured ? (cc.failing_count ? "拉取失败" : last ? "正常" : "等待首次拉取") : "未配置"}
           </span>
         ) : null}
       </div>

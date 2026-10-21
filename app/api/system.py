@@ -31,11 +31,13 @@ from ..schemas import (
 )
 from ..security import safe_error
 from ..services.cookiecloud import (
+    failure_count,
     pull_interval_minutes,
     cookiecloud_configured,
     cookiecloud_key_valid,
     fetch_cookiecloud,
     reset_pull_clock,
+    retry_in_minutes,
 )
 from ..services.recognition import analyze_candidate
 from .. import state
@@ -69,6 +71,9 @@ async def cookiecloud_status() -> dict[str, Any]:
         "pull_interval_minutes": pull_interval_minutes(),
         # 最近一次整体同步：origin 为 schedule（定时拉取）/ expired（Cookie 失效后补拉）/ manual（手动同步）。
         "last_sync": dict(state.last_cookie_sync) or None,
+        # 定时拉取连续失败的次数与下一次重试的等待分钟数（正常时为 0 / 空）。
+        "failing_count": failure_count(),
+        "retry_in_minutes": retry_in_minutes(),
     }
 
 _connection_cache: tuple[float, dict[str, Any]] | None = None
@@ -234,8 +239,9 @@ async def test_runtime_settings(provider: Literal["tmdb", "fanart", "emby", "tra
         }[provider]()
         return {provider: await check(client)}
     # Fanart 只提供海报，不计入顶栏“服务正常”统计，但“检测全部”仍一并检测。
-    providers = dict((await connection(force_refresh=True))["providers"])
-    providers["fanart"] = await check(FanartClient())
+    connected, fanart = await asyncio.gather(connection(force_refresh=True), check(FanartClient()))
+    providers = dict(connected["providers"])
+    providers["fanart"] = fanart
     return providers
 
 @router.put("/api/config")

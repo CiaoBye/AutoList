@@ -617,6 +617,11 @@
             "title": "Configured",
             "type": "boolean"
           },
+          "failing_count": {
+            "default": 0,
+            "title": "Failing Count",
+            "type": "integer"
+          },
           "key_valid": {
             "title": "Key Valid",
             "type": "boolean"
@@ -634,6 +639,17 @@
           "pull_interval_minutes": {
             "title": "Pull Interval Minutes",
             "type": "integer"
+          },
+          "retry_in_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry In Minutes"
           },
           "url": {
             "title": "Url",
@@ -1006,6 +1022,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "tracker_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker Error"
           }
         },
         "required": [

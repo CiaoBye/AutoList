@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from typing import Any, Mapping
 
@@ -92,6 +93,15 @@ def _unfinished(torrent: dict[str, Any]) -> bool:
         return is_transmission_downloading(torrent)
 
 
+UNREGISTERED = re.compile(r"unregistered|not registered|torrent not (?:found|exist)|has been deleted|已被删除|不存在", re.I)
+
+
+def _tracker_note(text: str) -> str:
+    """Tracker 报错的简短写法：“Tracker HTTP response 522 (Unknown Error)” → “HTTP 522”。"""
+    match = re.search(r"HTTP response (\d{3})", text)
+    return sanitize_sensitive_text(f"HTTP {match.group(1)}" if match else text, 80)
+
+
 def transfer_info(torrent: dict[str, Any]) -> dict[str, Any]:
     """一个未完成种子的下载状况：状态、进度、速度、剩余时间与连接的做种者（只读 Transmission）。"""
     def number(key: str) -> int:
@@ -103,7 +113,16 @@ def transfer_info(torrent: dict[str, Any]) -> dict[str, Any]:
     status = number("status")
     error_text = str(torrent.get("errorString") or "").strip()
     rate, peers = number("rateDownload"), number("peersSendingToUs")
-    if number("error") and error_text:
+    # Transmission 的 error：1 是 Tracker 警告、2 是 Tracker 错误（多是站点临时不可用，种子本身没问题），3 是本地错误（磁盘、权限等）。
+    # 本地错误算种子“出错”；Tracker 的问题单独记在 tracker_error 里，不改变下载 / 做种的状态。
+    # 例外：还没下完的种子被站点删除（Unregistered torrent 一类）再也下不完，仍算出错。
+    error_code = number("error")
+    try:
+        unfinished = float(torrent.get("percentDone") or 0) < 1
+    except (TypeError, ValueError):
+        unfinished = True
+    gone_from_tracker = unfinished and bool(UNREGISTERED.search(error_text))
+    if error_text and (error_code == 3 or (error_code in (1, 2) and gone_from_tracker)):
         state = "error"
     elif status == 0:
         state = "paused"
@@ -127,6 +146,7 @@ def transfer_info(torrent: dict[str, Any]) -> dict[str, Any]:
         "state": state, "percent": percent, "rate_bps": rate,
         "eta_seconds": eta if eta > 0 else None, "peers": peers,
         "error": sanitize_sensitive_text(error_text, 200) if state == "error" else None,
+        "tracker_error": _tracker_note(error_text) if error_code in (1, 2) and error_text and state != "error" else None,
         "idle_hours": idle_hours,
     }
 

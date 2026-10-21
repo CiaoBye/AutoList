@@ -856,13 +856,23 @@ class TransferInfoTests(unittest.TestCase):
         base = {"status": 4, "percentDone": 0.623, "rateDownload": 5 * 1024**2, "eta": 3780, "peersSendingToUs": 12, "error": 0}
         self.assertEqual(transfer_info(base), {
             "state": "downloading", "percent": 62.3, "rate_bps": 5 * 1024**2, "eta_seconds": 3780, "peers": 12, "error": None,
-            "idle_hours": None,
+            "tracker_error": None, "idle_hours": None,
         })
         self.assertEqual(transfer_info({**base, "rateDownload": 0, "peersSendingToUs": 0, "eta": -1})["state"], "stalled")
         self.assertEqual(transfer_info({**base, "status": 0})["state"], "paused")
         self.assertEqual(transfer_info({**base, "status": 3})["state"], "queued")
         errored = transfer_info({**base, "status": 0, "error": 2, "errorString": "Unregistered torrent"})
         self.assertEqual((errored["state"], errored["error"]), ("error", "Unregistered torrent"))
+        # Tracker 临时报错（HTTP 522 一类）不算出错：状态照常，只记在 tracker_error 里。
+        flaky = transfer_info({**base, "error": 2, "errorString": "Tracker HTTP response 522 (Unknown Error)"})
+        self.assertEqual((flaky["state"], flaky["error"], flaky["tracker_error"]), ("downloading", None, "HTTP 522"))
+        seeding = transfer_info({"status": 6, "percentDone": 1, "error": 2, "errorString": "Tracker HTTP response 502 (Bad Gateway)"})
+        self.assertIsNone(seeding["error"])
+        self.assertEqual(seeding["tracker_error"], "HTTP 502")
+        # 本地错误（磁盘、权限）与“种子已被站点删除”（还没下完）才算出错；已下完的种子被站点删除只是 Tracker 提示。
+        self.assertEqual(transfer_info({**base, "error": 3, "errorString": "No space left"})["state"], "error")
+        done_gone = transfer_info({"status": 6, "percentDone": 1, "error": 2, "errorString": "Unregistered torrent"})
+        self.assertEqual((done_gone["state"] != "error", done_gone["tracker_error"]), (True, "Unregistered torrent"))
         # 旧数据没有速度与做种者字段时不当作停滞。
         self.assertEqual(transfer_info({"status": 4, "percentDone": 0.4})["state"], "downloading")
 

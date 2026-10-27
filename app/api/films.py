@@ -23,6 +23,7 @@ from ..services.films import (
     dismiss_submit_failure,
     FILM_ISSUE_LABELS,
     FILM_STATUSES,
+    QUALITY_TIERS,
     backdrop_url,
     matches_query,
     project_films,
@@ -31,7 +32,7 @@ from ..services.films import (
     store_library_state,
 )
 from ..services.history import projected_download_history
-from ..services.library import hydrate_recent_emby_posters, library_details
+from ..services.library import hydrate_recent_emby_posters, library_details, summarize_versions
 from ..services.recognition import localize_media, recognize_item
 from ..services.search import begin_search_task_slot, run_search
 from ..tasks import SEARCH
@@ -44,7 +45,9 @@ MAX_FILM_PAGE_SIZE = 200
 
 
 def _valid_status_filter(status: str) -> str:
-    if status == "all" or status in FILM_STATUSES:
+    if status == "all" or status in FILM_STATUSES or status in {"watch:watched", "watch:unwatched"}:
+        return status
+    if status.startswith("tier:") and status.split(":", 1)[1] in {*(str(tier) for tier in QUALITY_TIERS), "unknown"}:
         return status
     if status.startswith("issue:") and status.split(":", 1)[1] in FILM_ISSUE_LABELS:
         return status
@@ -56,6 +59,11 @@ def _status_matches(film: dict[str, Any], status: str) -> bool:
         return True
     if status.startswith("issue:"):
         return status.split(":", 1)[1] in film["issues"]
+    if status.startswith("watch:"):
+        return film.get("watched") is (status == "watch:watched")
+    if status.startswith("tier:"):
+        tier = status.split(":", 1)[1]
+        return film["status"] == "in_library" and (not film.get("library_tier") if tier == "unknown" else film.get("library_tier") == int(tier))
     return film["status"] == status
 
 
@@ -123,10 +131,15 @@ async def film_detail(item_id: int) -> dict[str, Any]:
     history = await projected_download_history(limit=20, item_id=item_id)
     film = (await project_films([item]))[0]
     versions = await _library_versions(item) if film["library_state"] == "in_library" else []
-    if versions and _best_tier(versions) != item.get("library_tier"):
-        with connect() as conn:  # 顺带记下最新的现有画质，书目里的“可升级”据此判断
-            conn.execute("UPDATE playlist_items SET library_tier=? WHERE id=?", (_best_tier(versions), item_id))
-        film["library_tier"] = _best_tier(versions)
+    if versions:
+        facts = summarize_versions(versions)
+        if (facts["tier"], facts["size"], facts["copies"]) != (item.get("library_tier"), item.get("library_size"), item.get("library_copies")):
+            with connect() as conn:  # 顺带记下最新的现有画质、体积与版本数：书目的“可升级”“重复版本”与首页总览据此判断
+                conn.execute(
+                    "UPDATE playlist_items SET library_tier=?,library_size=?,library_copies=? WHERE id=?",
+                    (facts["tier"], facts["size"], facts["copies"], item_id),
+                )
+            film["library_tier"] = facts["tier"]
     library_versions = versions if len(versions) > 1 else []
     upgrade_above = next((row["upgrade_above"] for row in candidate_rows if row.get("upgrade_above") is not None), None)
     upgrade_searching = film["library_state"] == "in_library" and searching_now

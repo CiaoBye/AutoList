@@ -104,6 +104,24 @@ class TMDBClient:
         _, params = self._auth()
         return (await self._get(f"/movie/{int(tmdb_id)}", {"language": settings.tmdb_language, **params})).json()
 
+    async def collection_details(self, collection_id: int) -> dict[str, Any]:
+        """TMDB 系列（如“教父三部曲”）：名称与全部影片。"""
+        _, params = self._auth()
+        return (await self._get(f"/collection/{int(collection_id)}", {"language": settings.tmdb_language, **params})).json()
+
+    async def search_person(self, query: str) -> list[dict[str, Any]]:
+        _, params = self._auth()
+        data = (await self._get("/search/person", {"query": query, "language": settings.tmdb_language, "include_adult": "false", **params})).json()
+        return list(data.get("results", []))
+
+    async def person_details(self, person_id: int) -> dict[str, Any]:
+        _, params = self._auth()
+        return (await self._get(f"/person/{int(person_id)}", {"language": settings.tmdb_language, **params})).json()
+
+    async def person_movie_credits(self, person_id: int) -> dict[str, Any]:
+        _, params = self._auth()
+        return (await self._get(f"/person/{int(person_id)}/movie_credits", {"language": settings.tmdb_language, **params})).json()
+
     async def tv_details(self, tmdb_id: int) -> dict[str, Any]:
         if not settings.tmdb_api_key:
             raise RuntimeError("请先在馆务中填写 TMDB API Key")

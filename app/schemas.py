@@ -150,3 +150,14 @@ class FilmTmdbPayload(BaseModel):
 
 class BackupDeletePayload(BaseModel):
     names: list[str] = Field(min_length=1, max_length=200)
+
+
+class CompletionAddPayload(BaseModel):
+    """补全：把缺的影片（TMDB 编号）加进“补全”片单并开始寻片，一次最多 30 部。"""
+
+    tmdb_ids: list[int] = Field(min_length=1, max_length=30)
+
+
+class CompletionIgnorePayload(BaseModel):
+    tmdb_id: int = Field(ge=1)
+    ignored: bool = True

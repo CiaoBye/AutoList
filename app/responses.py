@@ -17,6 +17,7 @@ Number = int | float
 FilmStatus = Literal["unrecognized", "unchecked", "missing", "searching", "candidates", "selected", "downloading", "in_library"]
 FilmIssue = Literal[
     "no_eligible", "submit_failed", "context_expired", "organize_failed", "download_stalled", "upgradable", "upgrade_ready",
+    "duplicate",
 ]
 TaskKind = Literal["search", "recognition", "library", "automation"]
 
@@ -33,6 +34,8 @@ class PlaylistSummary(Model):
     name: str
     source_type: str | None
     item_count: int
+    # Emby 里已经看过的影片数（没有观看数据时为 0）。
+    watched_count: int = 0
 
 
 class Film(Model):
@@ -46,6 +49,8 @@ class Film(Model):
     imdb_id: str | None
     library_state: str | None
     library_tier: int | None = None
+    # Emby 里是否看过（已入馆的影片才有值）。
+    watched: bool | None = None
     status: FilmStatus
     status_label: str
     issues: list[FilmIssue]
@@ -214,6 +219,19 @@ class TmdbMatch(Model):
     year: int | None
     overview: str
     current: bool
+
+
+class LibraryOverview(Model):
+    """馆藏结构：已入馆影片的画质分布、版本与体积。"""
+
+    in_library: int
+    # 各画质档（"2160" / "1080" / "720" / "480" / "unknown"）的影片数；unknown 是 Emby 里读不到画质（或还没刷新过）。
+    tiers: dict[str, int]
+    duplicates: int
+    upgradable: int
+    total_size: int
+    # 有体积记录的影片数（刷新 Emby 状态后才有）：体积合计只覆盖这部分。
+    sized: int
 
 
 class FilmsUpgradeSkipped(Model):
@@ -895,3 +913,70 @@ class BackupRestored(Model):
 
 class BackupsDeleted(Model):
     deleted: int
+
+
+# ---------- 补全 ----------
+
+CompletionState = Literal["owned", "listed", "missing", "ignored", "unreleased"]
+
+
+class CompletionPart(Model):
+    tmdb_id: int
+    title: str
+    year: int | None
+    state: CompletionState
+
+
+class CompletionCollection(Model):
+    id: int
+    name: str
+    owned: int
+    total: int
+    missing: int
+    parts: list[CompletionPart]
+
+
+class CompletionCollections(Model):
+    """有影片入馆、系列里还缺已上映影片的系列；scanned / total 是系列信息的读取进度（后台随同步分批进行）。"""
+
+    scanned: int
+    total: int
+    collections: list[CompletionCollection]
+
+
+class DirectorMatch(Model):
+    id: int
+    name: str
+    known_for: list[str]
+
+
+class DirectorFilm(Model):
+    tmdb_id: int
+    title: str
+    year: int | None
+    state: CompletionState
+    votes: int
+
+
+class DirectorFilmography(Model):
+    id: int
+    name: str
+    owned: int
+    total: int
+    films: list[DirectorFilm]
+
+
+class CompletionSkipped(Model):
+    tmdb_id: int
+    reason: str
+
+
+class CompletionAdded(Model):
+    added: int
+    task_id: int
+    playlist_id: int
+    skipped: list[CompletionSkipped]
+
+
+class Ok(Model):
+    ok: bool

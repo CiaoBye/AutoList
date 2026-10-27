@@ -121,7 +121,7 @@ async def fetch_once(key: str, fetch: Callable[[], Awaitable[Any]]) -> Any:
         if _fetches.get(key) is future:
             del _fetches[key]
 
-AUTH_EXEMPT_PATHS = {"/", "/favicon.ico", "/api/health"}
+AUTH_EXEMPT_PATHS = {"/", "/favicon.ico", "/manifest.webmanifest", "/api/health"}
 MAX_SITE_ICONS = 128
 MAX_SITE_ICON_BYTES = 8 * 1024 * 1024
 MAX_POSTER_ITEMS = 800

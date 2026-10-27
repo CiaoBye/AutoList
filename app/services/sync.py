@@ -26,7 +26,8 @@ from .films import clear_stale_candidates, items_with_usable_candidates, project
 from .history import organize_failures
 from .identity import verify_waiting_identities
 from .recognition import backfill_chinese_titles
-from .library import library_recheck_due, recheck_library_states
+from .completion import scan_collections
+from .library import library_recheck_due, recheck_library_states, sync_watch_state, watch_sync_due
 from .search import begin_search_task_slot, fetch_downloads_now, invalidate_downloads_snapshot, run_search
 from .sites import test_site_config
 from ..queries.search import insert_search_task, item_in_active_search
@@ -315,6 +316,9 @@ async def _run() -> dict[str, Any]:
         arrived += await step("recheck_downloading", recheck_library_states(downloading_ids), 0)
         if library_recheck_due():
             arrived += await step("recheck_all", recheck_library_states(), 0)
+    await step("completion_scan", scan_collections(), 0)  # 系列信息分批读取，缺的续集才找得出来
+    if sources["emby"]["ok"] and watch_sync_due():
+        await step("watch_sync", sync_watch_state(), 0)
     if arrived:
         event_logger().info("sync_library_arrived", extra={"detail": f"同步：{arrived} 部影片已入馆", "total": arrived})
     return {

@@ -142,6 +142,41 @@ class EmbyClient:
         versions = list(by_path.values())
         return versions
 
+    async def played_movies(self) -> tuple[set[int], set[str]]:
+        """所有 Emby 用户看过的电影（并集）：返回（TMDB 编号集合，IMDb 编号集合）。
+
+        Emby 的“看过”是按用户记的，要用每个用户的身份查询；个人库通常只有一两个用户。"""
+        if not settings.emby_base_url or not settings.emby_api_key:
+            return set(), set()
+        tmdb_ids: set[int] = set()
+        imdb_ids: set[str] = set()
+        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False) as client:
+            response = await safe_request(client, "GET", "/emby/Users", params=self._params(), label="Emby 地址", allow_private=True)
+            response.raise_for_status()
+            user_ids = [str(user["Id"]) for user in response.json() if user.get("Id")][:10]
+            for user_id in user_ids:
+                start = 0
+                while True:
+                    response = await safe_request(
+                        client, "GET", f"/emby/Users/{user_id}/Items",
+                        params={**self._params(), "IncludeItemTypes": "Movie", "Recursive": "true", "Filters": "IsPlayed",
+                                "Fields": "ProviderIds", "StartIndex": start, "Limit": 500},
+                        label="Emby 地址", allow_private=True,
+                    )
+                    response.raise_for_status()
+                    body = response.json()
+                    items = body.get("Items", [])
+                    for item in items:
+                        provider = {str(key).lower(): str(value) for key, value in (item.get("ProviderIds") or {}).items()}
+                        if provider.get("tmdb", "").isdigit():
+                            tmdb_ids.add(int(provider["tmdb"]))
+                        if provider.get("imdb"):
+                            imdb_ids.add(provider["imdb"].lower())
+                    start += len(items)
+                    if not items or start >= int(body.get("TotalRecordCount") or 0):
+                        break
+        return tmdb_ids, imdb_ids
+
     async def poster(self, item_id: str) -> tuple[bytes, str]:
         if not settings.emby_base_url or not settings.emby_api_key:
             raise RuntimeError("未配置 Emby")

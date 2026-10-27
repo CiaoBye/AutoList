@@ -4,6 +4,16 @@ import type { ImportPreview, PlaylistImported } from "../types";
 
 type Mode = "url" | "file" | "paste";
 
+/** 常用榜单：TMDB 上用户整理的公开榜单（已在线上逐个试过能正常导入），需要先配置 TMDB API Key。 */
+const PRESETS: { name: string; url: string; limit: number; hint: string }[] = [
+  { name: "IMDb 电影 Top 250", url: "https://www.themoviedb.org/list/10265", limit: 250, hint: "约 250 部" },
+  { name: "AFI 百年百大电影（10 周年版）", url: "https://www.themoviedb.org/list/145406", limit: 100, hint: "100 部" },
+  { name: "奥斯卡最佳影片", url: "https://www.themoviedb.org/list/28", limit: 150, hint: "历届获奖影片，约 98 部" },
+  { name: "戛纳金棕榈", url: "https://www.themoviedb.org/list/229", limit: 150, hint: "历届获奖影片，约 91 部" },
+  { name: "Criterion Collection", url: "https://www.themoviedb.org/list/8551925", limit: 2000, hint: "标准收藏，约 1340 部" },
+  { name: "1001 部必看电影", url: "https://www.themoviedb.org/list/8649029", limit: 2000, hint: "《1001 部你一生必看的电影》，历版合计约 1260 部" },
+];
+
 const fileToBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -115,6 +125,30 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
           ))}
         </div>
 
+        {mode === "url" ? (
+          <div class="import-presets" role="group" aria-label="常用榜单">
+            <span class="muted">常用榜单</span>
+            <div class="chips">
+              {PRESETS.map((preset) => (
+                <button
+                  key={preset.url}
+                  class="chip"
+                  type="button"
+                  title={preset.hint}
+                  aria-pressed={url === preset.url}
+                  onClick={() => {
+                    setUrl(preset.url);
+                    setName(preset.name);
+                    setLimit(String(preset.limit));
+                    setPreview(null);
+                  }}
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {mode === "url" ? (
           <label class="field">
             <span>片单网址</span>

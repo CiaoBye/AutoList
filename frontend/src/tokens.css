@@ -79,8 +79,12 @@
   --radius-s: 3px;
   --radius-m: 4px;
   --radius-l: 6px;
-  --page-texture: radial-gradient(rgba(120, 100, 60, 0.07) 1px, transparent 1.2px);
-  --page-texture-size: 7px 7px;
+  /* 宣纸：细密纤维（SVG 噪点）加一层墨点，再在左上角晕开一点暖光。 */
+  --page-texture:
+    radial-gradient(ellipse 80% 50% at 0% 0%, rgba(179, 38, 30, 0.05), transparent 70%),
+    radial-gradient(rgba(120, 100, 60, 0.1) 1px, transparent 1.2px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.08 0.7' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.42 0 0 0 0 0.34 0 0 0 0 0.2 0 0 0 0.16 -0.02'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+  --page-texture-size: 100% 100%, 7px 7px, 240px 240px;
   --poster-radius: 2px;
   --poster-border: 1px solid var(--ink);
   --poster-shadow: 2px 2px 0 var(--line-strong);
@@ -100,6 +104,27 @@
   /* 馆志账页与在途清单：栏线、行线与路程刻度。 */
   --ledger-margin: 1px solid var(--accent);
   --ledger-rule: 1px solid var(--line);
+  /* 馆的装饰与动作：页面标题后钤一方“藏”字朱印，分区标题前一道朱砂签；页面像墨晕开一样显出，入馆像盖章一样压下。 */
+  --title-seal: "藏";
+  --title-seal-size: 1.5em;
+  --title-seal-radius: var(--radius-s);
+  --title-seal-fill: var(--accent);
+  --title-seal-ink: var(--accent-ink);
+  --title-seal-ring: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--accent-ink);
+  --title-seal-rotate: -4deg;
+  --title-seal-lift: 0.2em;
+  --title-seal-font: var(--font-serif);
+  --title-seal-idle: none;
+  --section-mark: "";
+  --section-mark-fill: var(--accent);
+  --section-mark-radius: 1px;
+  --section-mark-glow: none;
+  --page-texture-position: 0 0;
+  --page-texture-repeat: repeat;
+  --poster-sheen: none;
+  --poster-develop: none;
+  --enter-anim: ink-in;
+  --stamp-anim: stamp-in;
 }
 
 [data-theme="jade"] {
@@ -171,8 +196,13 @@
   --radius-s: 6px;
   --radius-m: 10px;
   --radius-l: 18px;
-  --page-texture: linear-gradient(180deg, rgba(47, 111, 106, 0.06), transparent 320px);
-  --page-texture-size: 100% 100%;
+  /* 远山：两层青绿山影横贯页面顶部，向下淡入纸色；再叠一层自上而下的青绿晕染。 */
+  --page-texture:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='240' viewBox='0 0 1200 240'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%232f6f6a' stop-opacity='0.16'/%3E%3Cstop offset='1' stop-color='%232f6f6a' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 150 Q90 70 170 120 T340 90 Q420 40 500 100 T690 80 Q780 30 860 95 T1040 85 Q1120 60 1200 110 V240 H0Z' fill='url(%23g)' opacity='0.6'/%3E%3Cpath d='M0 190 Q110 120 220 165 T450 150 Q560 100 650 160 T880 140 Q990 110 1080 165 T1200 160 V240 H0Z' fill='url(%23g)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, rgba(47, 111, 106, 0.06), transparent 320px);
+  --page-texture-size: 1200px 240px, 100% 100%;
+  --page-texture-position: center 48px, 0 0;
+  --page-texture-repeat: repeat-x, no-repeat;
   --poster-radius: 8px;
   --poster-border: 3px solid var(--surface);
   --poster-shadow: 0 0 0 1px var(--line-strong);
@@ -191,6 +221,26 @@
   --heading-weight: 700;
   --ledger-margin: 1px solid var(--line-strong);
   --ledger-rule: 1px dashed var(--line-strong);
+  /* 馆的装饰与动作：标题后挂一枚“卷”字签条（左端铜轴），分区标题前一根竹签；页面顶上一抹远山；
+     页面像卷轴一样从中间向两边展开，入馆徽标像签条挂上去一样摆一下。 */
+  --title-seal: "卷";
+  --title-seal-size: 1.5em;
+  --title-seal-radius: 2px 999px 999px 2px;
+  --title-seal-fill: var(--accent);
+  --title-seal-ink: var(--accent-ink);
+  --title-seal-ring: inset 4px 0 0 #c9a85a;
+  --title-seal-rotate: 0deg;
+  --title-seal-lift: 0.2em;
+  --title-seal-font: var(--font-heading);
+  --title-seal-idle: none;
+  --section-mark: "";
+  --section-mark-fill: linear-gradient(180deg, #d9bd78, #b08d3c);
+  --section-mark-radius: 999px;
+  --section-mark-glow: none;
+  --poster-sheen: none;
+  --poster-develop: none;
+  --enter-anim: unroll;
+  --stamp-anim: tag-in;
 }
 
 [data-theme="lacquer"] {
@@ -262,8 +312,13 @@
   --radius-s: 2px;
   --radius-m: 2px;
   --radius-l: 4px;
-  --page-texture: linear-gradient(90deg, rgba(255, 255, 255, 0.025), transparent 30%, rgba(255, 255, 255, 0.02));
+  /* 漆面：顶部正中一层金色漆光，横向一道微弱的反光。 */
+  --page-texture:
+    radial-gradient(ellipse 60% 360px at 50% 0%, rgba(212, 162, 76, 0.09), transparent 70%),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025), transparent 30%, rgba(255, 255, 255, 0.02));
   --page-texture-size: 100% 100%;
+  --page-texture-position: 0 0;
+  --page-texture-repeat: no-repeat;
   --poster-radius: 0;
   --poster-border: 1px solid var(--accent);
   --poster-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
@@ -282,6 +337,26 @@
   --heading-weight: 700;
   --ledger-margin: 1px solid #8a6a2f;
   --ledger-rule: 1px solid var(--line);
+  /* 馆的装饰与动作：标题后一方描金双线框“藏”字，分区标题前一道金线；页面顶上一层金色漆光；
+     页面像漆面映光一样亮起再沉下去，海报悬停时一道金光扫过，入馆徽标描金一闪。 */
+  --title-seal: "藏";
+  --title-seal-size: 1.5em;
+  --title-seal-radius: 0;
+  --title-seal-fill: transparent;
+  --title-seal-ink: var(--accent);
+  --title-seal-ring: inset 0 0 0 1px var(--accent), inset 0 0 0 3px var(--paper), inset 0 0 0 4px #8a6a2f;
+  --title-seal-rotate: 0deg;
+  --title-seal-lift: 0.2em;
+  --title-seal-font: var(--font-serif);
+  --title-seal-idle: none;
+  --section-mark: "";
+  --section-mark-fill: linear-gradient(180deg, #e2b866, #8a6a2f);
+  --section-mark-radius: 0;
+  --section-mark-glow: none;
+  --poster-sheen: linear-gradient(105deg, transparent 42%, rgba(242, 210, 140, 0.32) 50%, transparent 58%);
+  --poster-develop: none;
+  --enter-anim: gilt-in;
+  --stamp-anim: gilt-in;
 }
 
 [data-theme="darkroom"] {
@@ -355,8 +430,13 @@
   --radius-s: 3px;
   --radius-m: 5px;
   --radius-l: 8px;
-  --page-texture: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.2px);
-  --page-texture-size: 4px 4px;
+  /* 暗房：右上角安全灯的红色光晕，叠在胶片颗粒上。 */
+  --page-texture:
+    radial-gradient(ellipse 50% 420px at 100% 0%, rgba(224, 69, 58, 0.13), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1.2px);
+  --page-texture-size: 100% 100%, 4px 4px;
+  --page-texture-position: 0 0;
+  --page-texture-repeat: no-repeat, repeat;
   --poster-radius: 2px;
   --poster-border: 1px solid #000;
   --poster-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
@@ -376,6 +456,26 @@
   --vacant-line: #6b4a46;
   --ledger-margin: 1px solid var(--accent);
   --ledger-rule: 1px dashed var(--line-strong);
+  /* 馆的装饰与动作：标题后一盏会呼吸的安全灯，分区标题前一道发光的红线；右上角一片红灯光晕；
+     页面与海报像相纸在显影液里一样从暗红里慢慢显出画面，入馆徽标同样显影。 */
+  --title-seal: "";
+  --title-seal-size: 0.5em;
+  --title-seal-radius: 50%;
+  --title-seal-fill: var(--accent);
+  --title-seal-ink: transparent;
+  --title-seal-ring: 0 0 12px 2px color-mix(in srgb, var(--accent) 60%, transparent);
+  --title-seal-rotate: 0deg;
+  --title-seal-lift: 0.45em;
+  --title-seal-font: var(--font-sans);
+  --title-seal-idle: safelight;
+  --section-mark: "";
+  --section-mark-fill: var(--accent);
+  --section-mark-radius: 1px;
+  --section-mark-glow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent);
+  --poster-sheen: none;
+  --poster-develop: brightness(0.35) sepia(1) saturate(4) hue-rotate(-30deg);
+  --enter-anim: develop-in;
+  --stamp-anim: develop-in;
 }
 
 @media (pointer: coarse) {
@@ -417,6 +517,8 @@
   --dur-1: 120ms;
   --dur-2: 200ms;
   --dur-3: 320ms;
+  /* 较长的“仪式”时长：主题铺开、数字滚动、进度条展开。 */
+  --dur-4: 600ms;
   --route-tick: color-mix(in srgb, var(--ink) 30%, transparent);
   --nav-height: 72px;
   --tab-height: 64px;

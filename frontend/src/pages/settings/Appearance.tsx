@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { getToken, setToken } from "../../api";
 import { useToast } from "../../hooks";
-import { applyTheme, readTheme, THEMES, type Theme } from "../../theme";
+import { readTheme, switchTheme, THEMES, type Theme } from "../../theme";
 import { ThemeTile } from "../../components/ThemeIcon";
 import { CardHead, DirtyNote, SectionHead, SwitchRow, useAction } from "./shared";
 import { useSettingsForm } from "./useSettingsForm";
@@ -20,11 +20,11 @@ export function Appearance({ onThemeChange }: { onThemeChange: (theme: Theme) =>
   const { settings, form, set, dirty, save, reset } = useSettingsForm(["dashboard_random_posters"]);
   const { busy, run } = useAction();
 
-  const choose = (next: Theme) => {
-    applyTheme(next, true);
-    setTheme(next);
-    onThemeChange(next);
-  };
+  const choose = (next: Theme, origin: Element) =>
+    switchTheme(next, origin, () => {
+      setTheme(next);
+      onThemeChange(next);
+    });
 
   return (
     <div class="settings-form">
@@ -36,7 +36,7 @@ export function Appearance({ onThemeChange }: { onThemeChange: (theme: Theme) =>
           <div class="theme-options" role="radiogroup" aria-labelledby="appearance-theme">
             {THEMES.map((item) => (
               <label key={item.id} class={`theme-option theme-option-${item.id}`}>
-                <input type="radio" name="theme" checked={theme === item.id} onChange={() => choose(item.id)} />
+                <input type="radio" name="theme" checked={theme === item.id} onChange={(event) => choose(item.id, (event.currentTarget as HTMLElement).closest("label") ?? event.currentTarget)} />
                 <ThemeTile theme={item.id} paper={item.paper} accent={item.accent} size={36} />
                 <span>
                   <strong>{item.name}</strong>

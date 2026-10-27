@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const ROUTES = [
-  "#/", "#/films", "#/pick", "#/downloads", "#/timeline",
+  "#/", "#/films", "#/pick", "#/downloads", "#/complete", "#/complete?tab=director", "#/timeline",
   "#/settings", "#/settings/services", "#/settings/sync", "#/settings/sites",
   "#/settings/playlists", "#/settings/rules", "#/settings/appearance", "#/settings/backups", "#/settings/logs",
 ];
@@ -58,4 +58,17 @@ test("四套主题可切换", async ({ page }) => {
 test("不存在的页面给出提示", async ({ page }) => {
   await page.goto("/#/nowhere");
   await expect(page.locator("body")).toContainText(/不存在|未找到/);
+});
+
+test("全局搜索可用快捷键打开并直达页面", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/#/");
+  await page.waitForLoadState("networkidle");
+  await page.keyboard.press("Control+k");
+  await expect(page.locator("dialog.palette")).toBeVisible();
+  await page.keyboard.type("备份");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/settings\/backups$/);
+  await expect(page.locator("dialog.palette")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

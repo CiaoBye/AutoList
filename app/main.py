@@ -20,6 +20,7 @@ from .api import history as history_routes
 from .api import home as home_routes
 from .api import images as image_routes
 from .api import backups as backup_routes
+from .api import completion as completion_routes
 from .api import logs as log_routes
 from .api import picks as pick_routes
 from .api import playlists as playlist_routes
@@ -92,6 +93,7 @@ app.include_router(timeline_routes.router)
 app.include_router(image_routes.router)
 app.include_router(log_routes.router)
 app.include_router(backup_routes.router)
+app.include_router(completion_routes.router)
 
 
 @app.exception_handler(StarletteHTTPException)

@@ -294,6 +294,16 @@ async def index() -> Response:
     return FileResponse(UI_INDEX, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
+@router.get("/manifest.webmanifest", include_in_schema=False)
+async def manifest() -> FileResponse:
+    """装到手机主屏 / 桌面时用的应用清单（名称、图标、独立窗口）。"""
+    return FileResponse(
+        Path(__file__).resolve().parent.parent / "static" / "manifest.webmanifest",
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache, must-revalidate"},
+    )
+
+
 @router.get("/favicon.ico", include_in_schema=False)
 async def favicon() -> FileResponse:
     return FileResponse(

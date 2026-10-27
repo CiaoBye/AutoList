@@ -9,12 +9,12 @@ from ..util import rows_to_dicts, to_int, utc_now
 FILM_ITEM_COLUMNS = """i.id,i.playlist_id,i.rank_no,i.imdb_id,i.original_title,i.year,i.chinese_title,
     i.tmdb_id,i.tmdb_title,i.tmdb_original_title,i.tmdb_year,i.tmdb_imdb_id,i.tmdb_poster_path,i.fanart_poster_url,
     i.source_tmdb_id,i.source_ref,i.fanart_backdrop_url,i.tmdb_backdrop_path,
-    i.emby_item_id,i.emby_image_tag,i.library_state,i.library_tier,i.library_checked_at,i.wait_streak,i.next_search_at,i.failure_dismissed_id,i.candidates_cleared_at,i.identity_check"""
+    i.emby_item_id,i.emby_image_tag,i.library_state,i.library_tier,i.library_size,i.library_copies,i.watched,i.library_checked_at,i.wait_streak,i.next_search_at,i.failure_dismissed_id,i.candidates_cleared_at,i.identity_check"""
 
 
 def playlist_summaries(conn: Any) -> list[dict[str, Any]]:
     return rows_to_dicts(conn.execute(
-        """SELECT p.id,p.name,p.source_type,COUNT(i.id) AS item_count FROM playlists p
+        """SELECT p.id,p.name,p.source_type,COUNT(i.id) AS item_count,COALESCE(SUM(i.watched=1),0) AS watched_count FROM playlists p
            LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.position,p.id"""
     ).fetchall())
 
@@ -134,3 +134,24 @@ def save_library_state(
         "UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=? WHERE id=?",
         (state, utc_now(), emby_item_id, image_tag, item_id),
     )
+
+
+def library_overview(conn: Any, playlist_id: int | None) -> dict[str, Any]:
+    """已入馆影片的画质分布、重复版本数与体积合计（可限定片单）。"""
+    where = "library_state='in_library'" + (" AND playlist_id=?" if playlist_id is not None else "")
+    params = (playlist_id,) if playlist_id is not None else ()
+    rows = conn.execute(
+        f"SELECT library_tier,library_copies,library_size FROM playlist_items WHERE {where}", params,  # nosec B608
+    ).fetchall()
+    tiers: dict[str, int] = {"2160": 0, "1080": 0, "720": 0, "480": 0, "unknown": 0}
+    for row in rows:
+        key = str(row["library_tier"]) if row["library_tier"] else "unknown"
+        tiers[key] = tiers.get(key, 0) + 1
+    return {
+        "in_library": len(rows),
+        "tiers": tiers,
+        "duplicates": sum(1 for row in rows if (row["library_copies"] or 0) > 1),
+        "upgradable": sum(1 for row in rows if row["library_tier"] and row["library_tier"] < 2160),
+        "total_size": sum(int(row["library_size"] or 0) for row in rows),
+        "sized": sum(1 for row in rows if row["library_size"]),
+    }

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { closeFilmHooks, openFilmHooks, runTransition } from "./transition";
 
 /**
  * Hash 路由：#/、#/films、#/films/12?status=missing、#/downloads?state=stalled、#/settings（概览）、#/settings/sites。
  * 直接访问、刷新与浏览器前进后退都由 hash 本身恢复，服务端只需提供 /。
  */
-export type RouteName = "home" | "films" | "pick" | "downloads" | "timeline" | "settings" | "not_found";
+export type RouteName = "home" | "films" | "pick" | "downloads" | "complete" | "timeline" | "settings" | "not_found";
 
 export type SettingsSection = "overview" | "services" | "sites" | "playlists" | "rules" | "appearance" | "backups" | "logs" | "sync";
 
@@ -35,7 +36,7 @@ export const parseRoute = (hash: string): Route => {
     const section = SETTINGS_SECTIONS.find((item) => item === second) ?? null;
     return { ...base, name: section ? "settings" : "not_found", section };
   }
-  if ((first === "pick" || first === "downloads" || first === "timeline") && !second) return { ...base, name: first };
+  if ((first === "pick" || first === "downloads" || first === "complete" || first === "timeline") && !second) return { ...base, name: first };
   return { ...base, name: "not_found" };
 };
 
@@ -54,10 +55,55 @@ export const navigate = (target: string, replace = false): void => {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 };
 
+/** 换了页面才做页面转场；同一书目里打开 / 关闭影片详情做海报展开；只改筛选、分页等查询参数时直接更新。 */
+const transitionFor = (from: Route, to: Route) => {
+  if (from.name === to.name && from.filmId !== to.filmId) {
+    if (to.filmId !== null && from.filmId === null) return { kind: "film" as const, hooks: openFilmHooks(to.filmId) };
+    if (to.filmId === null && from.filmId !== null) return { kind: "film" as const, hooks: closeFilmHooks(from.filmId) };
+    // 详情之间直接切换：弹窗位置不变，内容交叉淡入。
+    return { kind: "film" as const, hooks: {} };
+  }
+  if (from.name !== to.name || from.section !== to.section) {
+    if (to.filmId !== null) return { kind: "film" as const, hooks: openFilmHooks(to.filmId) };
+    return { kind: "page" as const, hooks: {} };
+  }
+  return null;
+};
+
 export const useRoute = (): Route => {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
+  const current = useRef(route);
+  const rendered = useRef<(() => void) | null>(null);
+  const lastHash = useRef(window.location.hash);
+  // 新路由渲染进页面后才让转场拍新帧。
+  useLayoutEffect(() => {
+    current.current = route;
+    rendered.current?.();
+    rendered.current = null;
+  }, [route]);
   useEffect(() => {
-    const update = () => setRoute(parseRoute(window.location.hash));
+    const update = () => {
+      // 浏览器后退会同时触发 popstate 与 hashchange，同一个地址只处理一次。
+      if (window.location.hash === lastHash.current) return;
+      lastHash.current = window.location.hash;
+      const next = parseRoute(window.location.hash);
+      const transition = transitionFor(current.current, next);
+      if (!transition) {
+        setRoute(next);
+        return;
+      }
+      runTransition(
+        transition.kind,
+        () =>
+          new Promise<void>((resolve) => {
+            rendered.current = resolve;
+            // 万一这次没有重新渲染，也不让转场一直等着。
+            window.setTimeout(resolve, 400);
+            setRoute(next);
+          }),
+        transition.hooks,
+      );
+    };
     window.addEventListener("hashchange", update);
     window.addEventListener("popstate", update);
     return () => {

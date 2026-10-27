@@ -44,7 +44,7 @@ export function Poster({ id, title, rank, url, status, issues = [] }: PosterProp
       )}
       <span class={rank ? "poster-rank rank-no" : "poster-rank"}>{rank ? rankDigits(rank) : ""}</span>
       <span class="poster-title">{title}</span>
-      {status ? <PosterState status={status} issues={issues} /> : null}
+      {status ? <PosterState key={`${status}:${issues.join(",")}`} status={status} issues={issues} /> : null}
     </span>
   );
 }

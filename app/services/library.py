@@ -141,14 +141,19 @@ def update_library_task(task_id: int, **values: Any) -> None:
         conn.execute(f"UPDATE library_scan_tasks SET {assignments} WHERE id=?", (*values.values(), task_id))  # nosec B608
 
 
-async def library_tier(emby: EmbyClient, tmdb_id: Any, imdb_id: Any) -> int | None:
-    """Emby 里这部影片现有版本的最高画质档；读不到（Emby 出错、没有视频流信息）返回 None。"""
+def summarize_versions(versions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Emby 里一部影片的全部实体版本：最高画质档、总体积（字节）与版本数。"""
+    tiers = [version["tier"] for version in versions if version.get("tier")]
+    sizes = [int(version["size"]) for version in versions if version.get("size")]
+    return {"tier": max(tiers) if tiers else None, "size": sum(sizes) if sizes else None, "copies": len(versions)}
+
+
+async def library_facts(emby: EmbyClient, tmdb_id: Any, imdb_id: Any) -> dict[str, Any] | None:
+    """读 Emby 里这部影片的版本并汇总；读不到（Emby 出错）返回 None，不覆盖已有记录。"""
     try:
-        versions = await emby.versions(tmdb_id, imdb_id)
+        return summarize_versions(await emby.versions(tmdb_id, imdb_id))
     except Exception:
         return None
-    tiers = [version["tier"] for version in versions if version.get("tier")]
-    return max(tiers) if tiers else None
 
 
 async def run_library_scan(task_id: int) -> None:
@@ -162,15 +167,15 @@ async def run_library_scan(task_id: int) -> None:
         semaphore = asyncio.Semaphore(6)
         emby = EmbyClient()
 
-        async def inspect(item: dict[str, Any]) -> tuple[int, str, str | None, str | None, str | None, int | None]:
+        async def inspect(item: dict[str, Any]) -> tuple[int, str, str | None, str | None, str | None, dict[str, Any] | None]:
             async with semaphore:
                 try:
                     state, emby_item_id, image_tag = await library_details(
                         emby, canonical_item_title(item), canonical_item_year(item), item["tmdb_id"],
                         item["tmdb_imdb_id"] or item["imdb_id"], raise_errors=True,
                     )
-                    tier = await library_tier(emby, item["tmdb_id"], item["tmdb_imdb_id"] or item["imdb_id"]) if state == "in_library" and settings.upgrade_enabled else None
-                    return int(item["id"]), state, emby_item_id, image_tag, None, tier
+                    facts = await library_facts(emby, item["tmdb_id"], item["tmdb_imdb_id"] or item["imdb_id"]) if state == "in_library" else None
+                    return int(item["id"]), state, emby_item_id, image_tag, None, facts
                 except Exception as exc:
                     # 一个影片的 Emby 请求失败不应让其他影片的结果丢失；
                     # unknown 保留在条目状态，脱敏错误汇总到任务层。
@@ -179,7 +184,7 @@ async def run_library_scan(task_id: int) -> None:
         completed = in_library = strm = 0
         errors: list[str] = []
         for future in asyncio.as_completed([inspect(item) for item in items]):
-            item_id, state, emby_item_id, image_tag, error_message, tier = await future
+            item_id, state, emby_item_id, image_tag, error_message, facts = await future
             completed += 1
             in_library += state == "in_library"
             strm += state == "strm"
@@ -189,8 +194,10 @@ async def run_library_scan(task_id: int) -> None:
                 errors.append(f"#{rank} {error_message}")
             with connect() as conn:
                 conn.execute(
-                    "UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=?,library_tier=? WHERE id=?",
-                    (state, utc_now(), emby_item_id, image_tag, tier, item_id),
+                    """UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=?,
+                       library_tier=?,library_size=?,library_copies=? WHERE id=?""",
+                    (state, utc_now(), emby_item_id, image_tag, facts["tier"] if facts else None,
+                     facts["size"] if facts else None, facts["copies"] if facts else None, item_id),
                 )
             update_library_task(task_id, completed=completed, in_library=in_library, strm=strm)
         if errors:
@@ -201,8 +208,40 @@ async def run_library_scan(task_id: int) -> None:
             )
         else:
             update_library_task(task_id, status="completed", completed=completed, in_library=in_library, strm=strm)
+        try:  # 入馆状态刷新后顺带对一次“看过”（出错不影响刷新结果）
+            await sync_watch_state()
+        except Exception as exc:
+            event_logger().warning("watch_sync_failed", extra={"error": safe_error(exc)})
     except asyncio.CancelledError as _cancel:
         update_library_task(task_id, status="cancelled")
         raise
     except Exception as exc:
         update_library_task(task_id, status="failed", error_message=safe_error(exc))
+
+
+# 看过的影片以 Emby 为准：同步时顺带读一次（至多每 WATCH_SYNC_SECONDS 秒一次），打开藏馆不会每次都去问 Emby。
+WATCH_SYNC_SECONDS = 15 * 60
+_last_watch_sync: float | None = None
+
+
+def watch_sync_due() -> bool:
+    return _last_watch_sync is None or time.monotonic() - _last_watch_sync >= WATCH_SYNC_SECONDS
+
+
+async def sync_watch_state() -> int:
+    """把 Emby 里“看过”的电影对到片单影片（按 TMDB / IMDb 编号），返回状态有变化的影片数。未入馆的影片清空。"""
+    global _last_watch_sync
+    tmdb_ids, imdb_ids = await EmbyClient().played_movies()
+    changed = 0
+    with connect() as conn:
+        for row in conn.execute("SELECT id,library_state,tmdb_id,tmdb_imdb_id,imdb_id,watched FROM playlist_items").fetchall():
+            if row["library_state"] != "in_library":
+                new = None
+            else:
+                imdb = str(row["tmdb_imdb_id"] or row["imdb_id"] or "").lower()
+                new = int(bool((row["tmdb_id"] and row["tmdb_id"] in tmdb_ids) or (imdb and imdb in imdb_ids)))
+            if new != row["watched"]:
+                conn.execute("UPDATE playlist_items SET watched=? WHERE id=?", (new, row["id"]))
+                changed += 1
+    _last_watch_sync = time.monotonic()
+    return changed

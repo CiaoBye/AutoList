@@ -549,6 +549,203 @@
         "title": "CandidateAnalysis",
         "type": "object"
       },
+      "CompletionAddPayload": {
+        "description": "补全：把缺的影片（TMDB 编号）加进“补全”片单并开始寻片，一次最多 30 部。",
+        "properties": {
+          "tmdb_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Tmdb Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tmdb_ids"
+        ],
+        "title": "CompletionAddPayload",
+        "type": "object"
+      },
+      "CompletionAdded": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "playlist_id": {
+            "title": "Playlist Id",
+            "type": "integer"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionSkipped"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "task_id",
+          "playlist_id",
+          "skipped"
+        ],
+        "title": "CompletionAdded",
+        "type": "object"
+      },
+      "CompletionCollection": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owned": {
+            "title": "Owned",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "owned",
+          "total",
+          "missing",
+          "parts"
+        ],
+        "title": "CompletionCollection",
+        "type": "object"
+      },
+      "CompletionCollections": {
+        "description": "有影片入馆、系列里还缺已上映影片的系列；scanned / total 是系列信息的读取进度（后台随同步分批进行）。",
+        "properties": {
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionCollection"
+            },
+            "title": "Collections",
+            "type": "array"
+          },
+          "scanned": {
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scanned",
+          "total",
+          "collections"
+        ],
+        "title": "CompletionCollections",
+        "type": "object"
+      },
+      "CompletionIgnorePayload": {
+        "properties": {
+          "ignored": {
+            "default": true,
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "tmdb_id": {
+            "minimum": 1.0,
+            "title": "Tmdb Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tmdb_id"
+        ],
+        "title": "CompletionIgnorePayload",
+        "type": "object"
+      },
+      "CompletionPart": {
+        "properties": {
+          "state": {
+            "enum": [
+              "owned",
+              "listed",
+              "missing",
+              "ignored",
+              "unreleased"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "state"
+        ],
+        "title": "CompletionPart",
+        "type": "object"
+      },
+      "CompletionSkipped": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "reason"
+        ],
+        "title": "CompletionSkipped",
+        "type": "object"
+      },
       "ConfigPayload": {
         "properties": {
           "candidate_limit": {
@@ -833,6 +1030,115 @@
           "name"
         ],
         "title": "CurrentRelease",
+        "type": "object"
+      },
+      "DirectorFilm": {
+        "properties": {
+          "state": {
+            "enum": [
+              "owned",
+              "listed",
+              "missing",
+              "ignored",
+              "unreleased"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "votes": {
+            "title": "Votes",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "state",
+          "votes"
+        ],
+        "title": "DirectorFilm",
+        "type": "object"
+      },
+      "DirectorFilmography": {
+        "properties": {
+          "films": {
+            "items": {
+              "$ref": "#/components/schemas/DirectorFilm"
+            },
+            "title": "Films",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owned": {
+            "title": "Owned",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "owned",
+          "total",
+          "films"
+        ],
+        "title": "DirectorFilmography",
+        "type": "object"
+      },
+      "DirectorMatch": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "known_for": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known For",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "known_for"
+        ],
+        "title": "DirectorMatch",
         "type": "object"
       },
       "DownloadItem": {
@@ -1369,7 +1675,8 @@
                 "organize_failed",
                 "download_stalled",
                 "upgradable",
-                "upgrade_ready"
+                "upgrade_ready",
+                "duplicate"
               ],
               "type": "string"
             },
@@ -1479,6 +1786,17 @@
               }
             ],
             "title": "Transfer"
+          },
+          "watched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched"
           },
           "year": {
             "anyOf": [
@@ -1623,7 +1941,8 @@
                 "organize_failed",
                 "download_stalled",
                 "upgradable",
-                "upgrade_ready"
+                "upgrade_ready",
+                "duplicate"
               ],
               "type": "string"
             },
@@ -1802,6 +2121,17 @@
             "default": false,
             "title": "Upgrade Searching",
             "type": "boolean"
+          },
+          "watched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched"
           },
           "year": {
             "anyOf": [
@@ -2540,6 +2870,48 @@
         "title": "ImportSample",
         "type": "object"
       },
+      "LibraryOverview": {
+        "description": "馆藏结构：已入馆影片的画质分布、版本与体积。",
+        "properties": {
+          "duplicates": {
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "in_library": {
+            "title": "In Library",
+            "type": "integer"
+          },
+          "sized": {
+            "title": "Sized",
+            "type": "integer"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Tiers",
+            "type": "object"
+          },
+          "total_size": {
+            "title": "Total Size",
+            "type": "integer"
+          },
+          "upgradable": {
+            "title": "Upgradable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "in_library",
+          "tiers",
+          "duplicates",
+          "upgradable",
+          "total_size",
+          "sized"
+        ],
+        "title": "LibraryOverview",
+        "type": "object"
+      },
       "LibraryVersion": {
         "properties": {
           "name": {
@@ -2656,6 +3028,19 @@
         "title": "MoviePilotSitesSynced",
         "type": "object"
       },
+      "Ok": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Ok",
+        "type": "object"
+      },
       "PickItem": {
         "properties": {
           "bucket": {
@@ -2755,7 +3140,8 @@
                 "organize_failed",
                 "download_stalled",
                 "upgradable",
-                "upgrade_ready"
+                "upgrade_ready",
+                "duplicate"
               ],
               "type": "string"
             },
@@ -2876,6 +3262,17 @@
               }
             ],
             "title": "Transfer"
+          },
+          "watched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched"
           },
           "year": {
             "anyOf": [
@@ -3238,6 +3635,11 @@
               }
             ],
             "title": "Source Type"
+          },
+          "watched_count": {
+            "default": 0,
+            "title": "Watched Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -6132,6 +6534,196 @@
         "summary": "Restore Backup"
       }
     },
+    "/api/completion/add": {
+      "post": {
+        "operationId": "add_api_completion_add_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionAddPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionAdded"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add"
+      }
+    },
+    "/api/completion/collections": {
+      "get": {
+        "operationId": "collections_api_completion_collections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionCollections"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Collections"
+      }
+    },
+    "/api/completion/directors": {
+      "get": {
+        "operationId": "directors_api_completion_directors_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DirectorMatch"
+                  },
+                  "title": "Response Directors Api Completion Directors Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Directors"
+      }
+    },
+    "/api/completion/directors/{person_id}": {
+      "get": {
+        "operationId": "director_api_completion_directors__person_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_votes",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Min Votes",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorFilmography"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Director"
+      }
+    },
+    "/api/completion/ignore": {
+      "post": {
+        "operationId": "ignore_api_completion_ignore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionIgnorePayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ignore"
+      }
+    },
     "/api/config": {
       "get": {
         "operationId": "get_config_api_config_get",
@@ -6973,6 +7565,53 @@
           }
         },
         "summary": "Home"
+      }
+    },
+    "/api/library/overview": {
+      "get": {
+        "description": "馆藏结构：画质分布、重复版本与体积（首页的“馆藏结构”）。",
+        "operationId": "overview_api_library_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "playlist_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Playlist Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Overview"
       }
     },
     "/api/logs/events": {
@@ -8975,6 +9614,67 @@
           }
         },
         "summary": "Timeline"
+      }
+    },
+    "/api/tonight": {
+      "get": {
+        "description": "今晚看什么：从已入馆、Emby 里还没看过的影片里随机挑几部（每次请求换一批）。",
+        "operationId": "tonight_api_tonight_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "playlist_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Playlist Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "n",
+            "required": false,
+            "schema": {
+              "default": 4,
+              "title": "N",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Film"
+                  },
+                  "title": "Response Tonight Api Tonight Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tonight"
       }
     }
   }

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import httpx
+import os
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -112,6 +113,26 @@ class StaticAssetCacheTests(IsolatedAppTestCase):
             self.assertTrue(etag)
             revalidated = await client.get("/assets/logo.svg", headers={"If-None-Match": etag})
             self.assertEqual(revalidated.status_code, 304)
+
+
+class InstallableAppTests(IsolatedAppTestCase):
+    """装到手机主屏：清单与图标不需要访问令牌（浏览器取清单时不带令牌）。"""
+
+    async def test_manifest_and_icons_are_public_and_consistent(self) -> None:
+        from app.main import app
+
+        os.environ["AUTOLIST_ACCESS_TOKEN"] = "x" * 40
+        self.addCleanup(os.environ.pop, "AUTOLIST_ACCESS_TOKEN", None)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get("/manifest.webmanifest")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("application/manifest+json", response.headers["content-type"])
+            manifest = response.json()
+            self.assertEqual((manifest["display"], manifest["start_url"], manifest["scope"]), ("standalone", "/", "/"))
+            for icon in manifest["icons"]:
+                self.assertEqual((await client.get(icon["src"])).status_code, 200, icon["src"])
+            self.assertEqual((await client.get("/assets/autolist-icon-180.png")).status_code, 200)  # iOS 主屏图标
 
 
 class InterfaceContractTests(unittest.TestCase):

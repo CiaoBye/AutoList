@@ -57,6 +57,16 @@ CREATE TABLE IF NOT EXISTS playlist_items (
   tmdb_title_zh_checked_at TEXT,
   UNIQUE(playlist_id, rank_no)
 );
+CREATE TABLE IF NOT EXISTS tmdb_collections (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  parts_json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS completion_ignored (
+  tmdb_id INTEGER PRIMARY KEY,
+  ignored_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS library_scan_tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,

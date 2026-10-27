@@ -1,3 +1,5 @@
+import { runTransition, setTransitionOrigin } from "./transition";
+
 /** 四套主题：宣纸朱砂、青绿山水（浅），玄漆描金、暗房红灯（深）。沿用 1.x 的存储键；早期的 archive 视为宣纸朱砂，cinema 视为玄漆描金。 */
 export type Theme = "paper" | "jade" | "lacquer" | "darkroom";
 
@@ -22,12 +24,28 @@ export const readTheme = (): Theme => {
   }
 };
 
+/** 浏览器地址栏 / 状态栏的颜色跟着当前主题的纸色走。 */
+const syncThemeColor = (): void => {
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+  if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+};
+
 export const applyTheme = (theme: Theme, persist = false): void => {
   document.documentElement.dataset.theme = theme;
+  syncThemeColor();
   if (!persist) return;
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {
     // 无法持久化时仅对当前页面生效。
   }
+};
+
+/** 用户换主题：新主题从 origin（被点的按钮）处以圆形向外铺开；不支持转场时立即切换。 */
+export const switchTheme = (theme: Theme, origin: Element | null | undefined, update: () => void): void => {
+  setTransitionOrigin(origin);
+  runTransition("theme", () => {
+    applyTheme(theme, true);
+    update();
+  });
 };

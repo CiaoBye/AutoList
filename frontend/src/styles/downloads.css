@@ -289,6 +289,12 @@
     width: 40px;
   }
 
+  /* 窄屏时右侧的分类与搜索单独占一行，搜索框随行宽收缩，不撑出横向滚动。 */
+  .download-toolbar-end {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
   .download-search {
     width: 100%;
   }

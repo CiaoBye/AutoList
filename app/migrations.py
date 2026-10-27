@@ -39,8 +39,14 @@ ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "last_sync_status": "TEXT", "last_sync_message": "TEXT",
     },
     "playlist_items": {
+        # Emby 里是否有用户看过这部（已入馆的影片才有值：1 看过、0 没看过；未入馆或没读到为空）。
+        "watched": "INTEGER",
         # Emby 里这部已入馆影片现有的最高画质档（2160 / 1080 / 720 / 480）；刷新 Emby 状态时记录。
         "library_tier": "INTEGER",
+        # Emby 里这部影片全部实体版本的总体积（字节）与版本数；刷新 Emby 状态时一并记录。
+        "library_size": "INTEGER", "library_copies": "INTEGER",
+        # TMDB 系列编号（belongs_to_collection）：空表示还没读过，0 表示不属于任何系列；用于“补全”里找缺的续集。
+        "collection_id": "INTEGER",
         # 等待资源：连续几次寻片都没有合格资源（wait_streak）与下一次自动寻片的时间；wait_task_id 避免同一个任务重复计数。
         "wait_streak": "INTEGER NOT NULL DEFAULT 0",
         "next_search_at": "TEXT",

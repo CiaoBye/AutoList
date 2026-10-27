@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { api, AUTH_EVENT, getToken, setToken } from "./api";
+import { CommandPalette, OPEN_SEARCH_EVENT } from "./components/CommandPalette";
 import { ConfirmHost } from "./components/ConfirmDialog";
 import { ToastContext, useLoad, useStaleData } from "./hooks";
 import { Films } from "./pages/Films";
@@ -9,8 +10,9 @@ import { Timeline } from "./pages/Timeline";
 import { Settings } from "./pages/Settings";
 import { href, useRoute, type RouteName } from "./router";
 import { ThemeMenu } from "./components/ThemeMenu";
-import { applyTheme, readTheme, type Theme } from "./theme";
+import { readTheme, switchTheme, type Theme } from "./theme";
 import type { ConnectionStatus, SearchTask } from "./types";
+import { Complete } from "./pages/Complete";
 import { Downloads } from "./pages/Downloads";
 
 const NAV: { name: RouteName; label: string; path: string; icon: string }[] = [
@@ -27,6 +29,7 @@ const PAGE_TITLES: Record<RouteName, string> = {
   films: "书目",
   pick: "遴选",
   downloads: "在途",
+  complete: "补全",
   timeline: "馆志",
   settings: "馆务",
   not_found: "页面不存在",
@@ -150,10 +153,7 @@ export function App() {
     return () => window.removeEventListener(AUTH_EVENT, onAuth);
   }, []);
 
-  const changeTheme = (next: Theme) => {
-    applyTheme(next, true);
-    setTheme(next);
-  };
+  const changeTheme = (next: Theme, origin?: Element | null) => switchTheme(next, origin, () => setTheme(next));
 
   if (authMessage) {
     return (
@@ -180,6 +180,9 @@ export function App() {
       break;
     case "downloads":
       page = <Downloads route={route} />;
+      break;
+    case "complete":
+      page = <Complete route={route} />;
       break;
     case "timeline":
       page = <Timeline route={route} />;
@@ -226,6 +229,18 @@ export function App() {
             ))}
           </nav>
           <div class="nav-tools">
+            <button
+              class="nav-btn icon-btn"
+              type="button"
+              aria-label="搜索（⌘K）"
+              title="搜索（⌘K 或 /）"
+              onClick={() => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT))}
+            >
+              <svg width="18" height="18" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="10" cy="10" r="6" />
+                <path d="M15 15l5 5" />
+              </svg>
+            </button>
             <SearchIndicator />
             <span class="hide-mobile">
               <ServiceStatus />
@@ -249,6 +264,7 @@ export function App() {
           ))}
         </nav>
         <ConfirmHost />
+        <CommandPalette />
         {toast ? (
           <div class="toast" role="status" aria-live="polite">
             {toast}

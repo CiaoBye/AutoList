@@ -25,7 +25,7 @@ const FILTER_ORDER: FilmStatus[] = [
   "unchecked",
 ];
 const ISSUES: FilmIssue[] = [
-  "no_eligible", "submit_failed", "context_expired", "download_stalled", "organize_failed", "upgrade_ready", "upgradable",
+  "no_eligible", "submit_failed", "context_expired", "download_stalled", "organize_failed", "upgrade_ready", "upgradable", "duplicate",
 ];
 /** 一次批量升级最多选这么多部（站点请求照常经各站点的限速）。 */
 const UPGRADE_BATCH_MAX = 20;
@@ -196,6 +196,9 @@ export function Films({ route }: { route: Route }) {
           </span>
         ) : null}
         <span class="grow" />
+        <a class="btn" href={href("/complete")} title="已入馆影片所属系列、导演作品里还缺的影片">
+          补全
+        </a>
         <button class="btn" type="button" onClick={() => setImporting(true)}>
           导入片单
         </button>
@@ -220,6 +223,23 @@ export function Films({ route }: { route: Route }) {
                 {STATUS_LABELS[item]} <span class="count">{counts[item]}</span>
               </a>
             ))}
+            {status.startsWith("tier:") ? (
+              <a class="chip" aria-current="true" href={href("/films", { ...params, status: null, page: null })} title="取消画质筛选">
+                画质 {status === "tier:unknown" ? "未知" : `${status.slice(5)}p`} <span class="count">{counts[status] ?? 0}</span> ×
+              </a>
+            ) : null}
+            {counts["watch:watched"] + counts["watch:unwatched"] > 0
+              ? (["watch:unwatched", "watch:watched"] as const).map((key) => (
+                  <a
+                    key={key}
+                    class="chip"
+                    aria-current={status === key ? "true" : undefined}
+                    href={href("/films", { ...params, status: key, page: null })}
+                  >
+                    {key === "watch:unwatched" ? "未看" : "已看"} <span class="count">{counts[key]}</span>
+                  </a>
+                ))
+              : null}
             {ISSUES.filter((issue) => counts[`issue:${issue}`] > 0).map((issue) => (
               <a
                 key={issue}
@@ -323,6 +343,7 @@ export function Films({ route }: { route: Route }) {
             <button
               type="button"
               class="film-card"
+              data-film={film.id}
               aria-current={route.filmId === film.id ? "true" : undefined}
               aria-label={`${film.title}，${film.status_label}${film.issue_labels.length ? `，${film.issue_labels.join("，")}` : ""}`}
               onClick={() => openFilm(film.id)}

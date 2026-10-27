@@ -243,7 +243,7 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
                   <IssueBadges issues={data.issues} />
                 </span>
                 {data.status === "in_library" ? (
-                  <span class="muted film-emby">Emby 中已有实体文件 · 最近检查 {formatTime(data.library_checked_at)}</span>
+                  <span class="muted film-emby">Emby 中已有实体文件 · 最近检查 {formatTime(data.library_checked_at)}{data.watched === true ? " · 已看过" : data.watched === false ? " · 还没看" : ""}</span>
                 ) : null}
               </div>
             </div>

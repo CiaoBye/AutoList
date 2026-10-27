@@ -56,9 +56,12 @@ FILM_ISSUE_LABELS = {
     "download_stalled": "下载停滞",
     "upgradable": "可升级",
     "upgrade_ready": "有升级候选",
+    "duplicate": "重复版本",
 }
 # 已入馆影片的画质低于它才算“可升级”（只升到 2160p）。
 UPGRADE_TARGET_TIER = 2160
+# 画质档（按画面宽度归类，见 clients/emby.py 的 quality_tier）。
+QUALITY_TIERS = (2160, 1080, 720, 480)
 
 
 @dataclass
@@ -371,13 +374,14 @@ def _resolve(item: dict[str, Any], signals: _Signals) -> tuple[str, list[str], s
     if library_state == "in_library":
         # 已经入馆：过去那次提交失败（常见是 MoviePilot 提交超时，但种子其实已加入并下完）已不再是待处理的问题。
         item_tier = to_int(item.get("library_tier") or 0)
-        if not settings.upgrade_enabled:
-            return "in_library", [], None
-        if item_id in signals.upgrade_ready:
-            return "in_library", ["upgrade_ready"], None
-        if 0 < item_tier < UPGRADE_TARGET_TIER and item_id not in signals.upgrade_recent:
-            return "in_library", ["upgradable"], None
-        return "in_library", [], None
+        # Emby 里有多个实体版本：只提示（占空间），不自动处理。
+        marks = ["duplicate"] if to_int(item.get("library_copies") or 0) > 1 else []
+        if settings.upgrade_enabled:
+            if item_id in signals.upgrade_ready:
+                marks.append("upgrade_ready")
+            elif 0 < item_tier < UPGRADE_TARGET_TIER and item_id not in signals.upgrade_recent:
+                marks.append("upgradable")
+        return "in_library", marks, None
     if item_id in signals.submitted or item_id in signals.external:
         if item_id not in signals.submitted:
             # 已有下载在进行（手动添加的），之前那次提交失败不再是待处理的问题。
@@ -465,6 +469,7 @@ def film_summary(item: dict[str, Any], status: str, issues: list[str], transfer:
         "imdb_id": item.get("tmdb_imdb_id") or item.get("imdb_id"),
         "library_state": item.get("library_state"),
         "library_tier": item.get("library_tier"),
+        "watched": None if item.get("watched") is None else bool(item["watched"]),
         "status": status,
         "status_label": FILM_STATUS_LABELS[status],
         "issues": issues,
@@ -528,6 +533,12 @@ def status_counts(films: list[dict[str, Any]]) -> dict[str, int]:
     counts["all"] = len(films)
     for issue in FILM_ISSUE_LABELS:
         counts[f"issue:{issue}"] = sum(1 for film in films if issue in film["issues"])
+    in_library = [film for film in films if film["status"] == "in_library"]
+    for tier in QUALITY_TIERS:
+        counts[f"tier:{tier}"] = sum(1 for film in in_library if film.get("library_tier") == tier)
+    counts["tier:unknown"] = sum(1 for film in in_library if not film.get("library_tier"))
+    counts["watch:watched"] = sum(1 for film in films if film.get("watched") is True)
+    counts["watch:unwatched"] = sum(1 for film in films if film.get("watched") is False)
     return counts
 
 

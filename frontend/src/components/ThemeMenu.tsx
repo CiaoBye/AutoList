@@ -3,7 +3,7 @@ import { THEMES, type Theme } from "../theme";
 import { ThemeIcon, ThemeTile } from "./ThemeIcon";
 
 /** 顶栏的主题菜单：点开列出四套主题（色块、名称、一句话），直接选一套；Esc 或点别处收起。 */
-export function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
+export function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (theme: Theme, origin?: Element | null) => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -52,7 +52,7 @@ export function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (theme:
               role="radio"
               aria-checked={item.id === theme}
               onClick={() => {
-                onChange(item.id);
+                onChange(item.id, button.current);
                 setOpen(false);
               }}
             >

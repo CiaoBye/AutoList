@@ -376,3 +376,18 @@ class TrackerErrorDownloadsTests(IsolatedAppTestCase):
         }
         item = download_item(torrent, None)
         self.assertEqual((item["state"], item["error"], item["tracker_error"]), ("seeding", None, "HTTP 522"))
+
+
+class ImportPresetTests(IsolatedAppTestCase):
+    def test_builtin_playlist_presets_are_importable_tmdb_lists(self) -> None:
+        import re
+
+        from app.list_sources import validate_source_url
+
+        source = (Path(__file__).parent.parent / "frontend" / "src" / "components" / "ImportDialog.tsx").read_text(encoding="utf-8")
+        urls = re.findall(r'url: "(https://[^"]+)"', source)
+        self.assertGreaterEqual(len(urls), 6)
+        self.assertEqual(len(urls), len(set(urls)))
+        for url in urls:
+            validate_source_url(url)  # 地址合法、域名在允许列表里
+            self.assertRegex(url, r"themoviedb\.org/list/\d+$")  # 导入器按 /list/<编号> 读取 TMDB 片单

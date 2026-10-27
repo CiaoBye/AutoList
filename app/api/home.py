@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 
 from ..config import settings
 from ..database import connect
-from ..queries.films import playlist_items, playlist_summaries
+from ..queries.films import film_item, library_overview, playlist_items, playlist_summaries
 from ..queries.sites import auto_paused_site_names, searchable_site_names
 from ..services.films import (
     project_films,
@@ -19,7 +20,7 @@ from ..services import sync
 from ..services.library import hydrate_recent_emby_posters
 from ..tasks import active_tasks
 from ..util import to_int
-from ..responses import HomeData
+from ..responses import Film, HomeData, LibraryOverview
 
 router = APIRouter()
 # 首页海报架最多返回的影片数；界面按可用宽度显示一到两排。
@@ -81,3 +82,24 @@ async def home(playlist_id: int | None = None) -> dict[str, Any]:
         # 下一批寻片会按片单顺序处理的缺片（与“为缺片寻片”按钮的范围一致）。
         "up_next": searchable[:HOME_SHELF_SIZE],
     }
+
+
+@router.get("/api/tonight", response_model=list[Film])
+async def tonight(playlist_id: int | None = None, n: int = 4) -> list[dict[str, Any]]:
+    """今晚看什么：从已入馆、Emby 里还没看过的影片里随机挑几部（每次请求换一批）。"""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id FROM playlist_items WHERE library_state='in_library' AND watched=0"
+            + (" AND playlist_id=?" if playlist_id is not None else ""),
+            (playlist_id,) if playlist_id is not None else (),
+        ).fetchall()
+        ids = random.sample([int(row["id"]) for row in rows], min(max(1, min(n, 12)), len(rows)))
+        items = [film_item(conn, item_id) for item_id in ids]
+    return await project_films([item for item in items if item])
+
+
+@router.get("/api/library/overview", response_model=LibraryOverview)
+async def overview(playlist_id: int | None = None) -> dict[str, Any]:
+    """馆藏结构：画质分布、重复版本与体积（首页的“馆藏结构”）。"""
+    with connect() as conn:
+        return library_overview(conn, playlist_id)

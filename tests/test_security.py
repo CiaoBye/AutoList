@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import socket
 import tempfile
 import time
@@ -180,6 +181,41 @@ class AccessTokenAndOutboundTests(IsolatedAppTestCase):
         self.assertNotIn("code", blocked.json())
         self.assertNotIn("configured", blocked.json())
         self.assertNotIn("validation", blocked.json())
+
+    def test_built_assets_are_compressed_and_cached_long_term(self) -> None:
+        built = sorted((Path(__file__).resolve().parent.parent / "app" / "static" / "ui" / "assets").glob("index-*.js"))
+        if not built:
+            self.skipTest("界面未构建")
+        os.environ.pop("AUTOLIST_ACCESS_TOKEN", None)
+        with TestClient(app) as client:
+            script = client.get(f"/assets/ui/assets/{built[0].name}", headers={"Accept-Encoding": "gzip"})
+            icon = client.get("/assets/favicon.svg", headers={"Accept-Encoding": "gzip"})
+            missing = client.get("/assets/ui/assets/index-missing.js")
+        self.assertEqual(script.headers.get("content-encoding"), "gzip")
+        self.assertIn("immutable", script.headers["cache-control"])
+        self.assertEqual(icon.headers["cache-control"], "no-cache")  # 地址不带哈希的静态文件每次确认
+        self.assertEqual(icon.headers.get("content-encoding"), "gzip")  # SVG 是文本，也压缩
+        self.assertNotIn("immutable", missing.headers.get("cache-control", ""))
+
+    def test_only_text_responses_are_compressed(self) -> None:
+        from starlette.responses import Response
+        from starlette.testclient import TestClient as BareClient
+
+        from app.main import TextCompressionMiddleware
+
+        async def inner(scope, receive, send):  # type: ignore[no-untyped-def]
+            kind = {"/img": "image/jpeg", "/json": "application/json", "/small": "application/json"}[scope["path"]]
+            await Response(b"x" * (10 if scope["path"] == "/small" else 4096), media_type=kind)(scope, receive, send)
+
+        client = BareClient(TextCompressionMiddleware(inner))
+        gzip_header = {"Accept-Encoding": "gzip"}
+        image = client.get("/img", headers=gzip_header)
+        data = client.get("/json", headers=gzip_header)
+        self.assertNotIn("content-encoding", image.headers)  # 图片按 content-type 判断，不论接口路径
+        self.assertEqual(image.content, b"x" * 4096)
+        self.assertEqual((data.headers.get("content-encoding"), data.content), ("gzip", b"x" * 4096))
+        self.assertNotIn("content-encoding", client.get("/small", headers=gzip_header).headers)
+        self.assertNotIn("content-encoding", client.get("/json", headers={"Accept-Encoding": "identity"}).headers)
 
     def test_token_strength_is_enforced_by_default_when_token_is_configured(self) -> None:
         os.environ["AUTOLIST_ACCESS_TOKEN"] = "short-token"

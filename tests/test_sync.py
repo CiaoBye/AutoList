@@ -227,6 +227,41 @@ class AccessLogRedactionTests(unittest.TestCase):
         self.assertIn("token=***&x=1", record.getMessage())
         self.assertNotIn("abc123", record.getMessage())
 
+    def test_health_check_200_is_silenced_while_errors_remain(self) -> None:
+        from app.logs import HealthCheckFilter, _install_access_log_filters
+
+        filt = HealthCheckFilter()
+        ok_probe = logging.LogRecord(
+            "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1234", "GET", "/api/health", "1.1", 200), None,
+        )
+        ok_query = logging.LogRecord(
+            "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1234", "GET", "/api/health?probe=1", "1.1", 200), None,
+        )
+        err_probe = logging.LogRecord(
+            "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1234", "GET", "/api/health", "1.1", 500), None,
+        )
+        other_path = logging.LogRecord(
+            "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1234", "GET", "/api/home", "1.1", 200), None,
+        )
+        self.assertFalse(filt.filter(ok_probe))
+        self.assertFalse(filt.filter(ok_query))
+        self.assertTrue(filt.filter(err_probe))
+        self.assertTrue(filt.filter(other_path))
+
+        access = logging.getLogger("uvicorn.access")
+        original_filters = list(access.filters)
+        try:
+            access.filters.clear()
+            _install_access_log_filters()
+            _install_access_log_filters()
+            self.assertEqual(sum(isinstance(f, HealthCheckFilter) for f in access.filters), 1)
+        finally:
+            access.filters = original_filters
+
 
 class SyncEventStatsTests(IsolatedAppTestCase):
     async def test_events_are_kept_in_the_database_and_pruned_after_30_days(self) -> None:

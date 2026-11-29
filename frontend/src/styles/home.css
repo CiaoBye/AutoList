@@ -261,6 +261,10 @@
   font-size: var(--fs-l);
   font-weight: 700;
   cursor: pointer;
+  /* 片单名太长放不下时以省略号结尾，避免“· 100 部”被截成“· 10”。 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .progress-playlist:hover {

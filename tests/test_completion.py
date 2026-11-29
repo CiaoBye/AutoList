@@ -6,6 +6,7 @@ import json
 from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from fastapi import HTTPException
 
 from app.api import completion as completion_routes
@@ -14,6 +15,7 @@ from app.config import settings
 from app.database import connect
 from app.schemas import CompletionAddPayload
 from app.services import completion
+from app.tasks import SEARCH
 from app.util import to_int, utc_now
 from tests.support import IsolatedAppTestCase
 
@@ -24,6 +26,8 @@ class CompletionTests(IsolatedAppTestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         settings.tmdb_api_key = "tmdb-test"
+        completion._failures.clear()
+        self.addCleanup(completion._failures.clear)
         with connect() as conn:
             self.playlist_id = to_int(conn.execute("INSERT INTO playlists(name,position,created_at) VALUES('片单',1,?)", (utc_now(),)).lastrowid)
             for rank, (title, tmdb, state) in enumerate([("Godfather", 238, "in_library"), ("Godfather II", 240, "not_found"), ("Heat", 949, "in_library")], 1):
@@ -65,6 +69,36 @@ class CompletionTests(IsolatedAppTestCase):
             self.assertEqual(await completion.scan_collections(), 0)
         with connect() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM playlist_items WHERE collection_id IS NULL").fetchone()[0], 3)
+
+    async def test_not_found_is_recorded_and_not_retried(self) -> None:
+        def missing(_id: int) -> None:
+            request = httpx.Request("GET", "https://api.themoviedb.org/3/x")
+            raise httpx.HTTPStatusError("404 Not Found", request=request, response=httpx.Response(404, request=request))
+
+        details = {238: {"belongs_to_collection": {"id": 230}}, 240: {"belongs_to_collection": {"id": 230}}}
+        with patch.object(TMDBClient, "movie_details", new=AsyncMock(side_effect=lambda tmdb_id: details[tmdb_id] if tmdb_id in details else missing(tmdb_id))), \
+             patch.object(TMDBClient, "collection_details", new=AsyncMock(side_effect=missing)) as collection:
+            await completion.scan_collections()
+            await completion.scan_collections()
+        collection.assert_awaited_once_with(230)  # 系列已被 TMDB 删除：记下后不再每次同步都去读
+        with connect() as conn:
+            ids = {row["tmdb_id"]: row["collection_id"] for row in conn.execute("SELECT tmdb_id,collection_id FROM playlist_items")}
+        self.assertEqual(ids, {238: 0, 240: 0, 949: 0})
+
+    async def test_other_failures_back_off_and_warn_once(self) -> None:
+        reader = AsyncMock(side_effect=RuntimeError("TMDB 超时"))
+        with patch.object(TMDBClient, "movie_details", new=reader), \
+             patch("app.services.completion.event_logger") as logger:
+            await completion.scan_collections()
+            await completion.scan_collections()
+        self.assertEqual(reader.await_count, 3)  # 第二次在退避期内，不再请求
+        self.assertEqual(logger.return_value.warning.call_count, 3)  # 每部影片只在第一次失败时警告
+        for key in list(completion._failures):
+            completion._failures[key] = (1, 0.0)  # 退避到期
+        with patch.object(TMDBClient, "movie_details", new=AsyncMock(return_value={"belongs_to_collection": None})), \
+             patch.object(TMDBClient, "collection_details", new=AsyncMock()):
+            self.assertEqual(await completion.scan_collections(), 3)
+        self.assertEqual(completion._failures, {})
 
     async def test_collections_view_lists_missing_released_parts_and_ignore_works(self) -> None:
         self._cache_collection()
@@ -119,6 +153,19 @@ class CompletionTests(IsolatedAppTestCase):
         with patch.object(TMDBClient, "movie_details", new=AsyncMock(side_effect=RuntimeError("TMDB 超时"))), \
              self.assertRaises(HTTPException):
             await completion.add_and_search([242])
+
+    async def test_add_leaves_nothing_behind_when_search_slots_are_full(self) -> None:
+        self._site()
+        details = {242: {"id": 242, "title": "教父3", "original_title": "The Godfather Part III", "release_date": "1990-12-25"}}
+        # 读 TMDB 前名额还有，写入时已满（其间别的寻片任务占满了）：整体回滚。
+        with patch.object(TMDBClient, "movie_details", new=AsyncMock(side_effect=lambda tmdb_id: details[tmdb_id])), \
+             patch.object(SEARCH, "capacity_error", side_effect=[None, "已有 3 个寻片任务在运行"]), \
+             self.assertRaises(HTTPException) as full:
+            await completion.add_and_search([242])
+        self.assertEqual(full.exception.status_code, 429)
+        with connect() as conn:
+            self.assertIsNone(conn.execute("SELECT id FROM playlist_items WHERE tmdb_id=242").fetchone())
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM search_tasks").fetchone()[0], 0)
 
     def test_payload_limits_batch_to_30(self) -> None:
         with self.assertRaises(ValueError):

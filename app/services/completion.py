@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 
 from ..clients import TMDBClient
@@ -37,14 +39,39 @@ def _collection_id(details: dict[str, Any]) -> int:
     return to_int((details.get("belongs_to_collection") or {}).get("id") or 0)
 
 
+def _not_found(exc: Exception) -> bool:
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404
+
+
+# 其他读取失败（网络、限流、TMDB 故障）按编号退避：1 小时、6 小时、1 天，之后每天一次；只在第一次失败时写警告，
+# 失败的编号在退避期间不占每批的名额。进程内记录即可，重启后重新开始。
+FAILURE_BACKOFF_HOURS = (1, 6, 24)
+_failures: dict[tuple[str, int], tuple[int, float]] = {}
+
+
+def _due(kind: str, key: int, now: float) -> bool:
+    entry = _failures.get((kind, key))
+    return entry is None or now >= entry[1]
+
+
+def _record_failure(kind: str, key: int, event: str, exc: Exception) -> None:
+    count = _failures.get((kind, key), (0, 0.0))[0] + 1
+    hours = FAILURE_BACKOFF_HOURS[min(count, len(FAILURE_BACKOFF_HOURS)) - 1]
+    _failures[(kind, key)] = (count, time.monotonic() + hours * 3600)
+    if count == 1:
+        event_logger().warning(event, extra={f"{kind}_id": key, "error": safe_error(exc), "retry_hours": hours})
+
+
 async def scan_collections() -> int:
     """读已入片单影片的 TMDB 系列编号，并刷新用到的系列的影片列表；每次只做一小批，返回这一批处理的数量。"""
     if not settings.tmdb_api_key:
         return 0
+    now = time.monotonic()
     with connect() as conn:
         pending = [int(row[0]) for row in conn.execute(
-            "SELECT DISTINCT tmdb_id FROM playlist_items WHERE tmdb_id IS NOT NULL AND collection_id IS NULL LIMIT ?", (COLLECTION_BATCH,),
+            "SELECT DISTINCT tmdb_id FROM playlist_items WHERE tmdb_id IS NOT NULL AND collection_id IS NULL",
         ).fetchall()]
+    pending = [tmdb_id for tmdb_id in pending if _due("tmdb", tmdb_id, now)][:COLLECTION_BATCH]
     semaphore = asyncio.Semaphore(3)
     client = TMDBClient()
 
@@ -53,13 +80,16 @@ async def scan_collections() -> int:
             try:
                 return tmdb_id, _collection_id(await client.movie_details(tmdb_id))
             except Exception as exc:
-                event_logger().warning("completion_collection_failed", extra={"tmdb_id": tmdb_id, "error": safe_error(exc)})
+                if _not_found(exc):
+                    return tmdb_id, 0  # TMDB 已删除这部影片：当作不属于任何系列，不再重试
+                _record_failure("tmdb", tmdb_id, "completion_collection_failed", exc)
                 return tmdb_id, None
 
     done = 0
     for tmdb_id, collection_id in await asyncio.gather(*(read(tmdb_id) for tmdb_id in pending)):
         if collection_id is None:
-            continue  # 这次没读到，下次同步再试
+            continue  # 这次没读到，退避后再试
+        _failures.pop(("tmdb", tmdb_id), None)
         with connect() as conn:
             conn.execute("UPDATE playlist_items SET collection_id=? WHERE tmdb_id=?", (collection_id, tmdb_id))
         done += 1
@@ -69,19 +99,29 @@ async def scan_collections() -> int:
 async def refresh_collection_parts() -> int:
     """读（或每 7 天刷新）有影片入馆的系列的全部影片，存在 tmdb_collections 里。"""
     cutoff = (datetime.now(timezone.utc) - PARTS_TTL).isoformat()
+    now = time.monotonic()
     with connect() as conn:
         stale = [int(row[0]) for row in conn.execute(
             """SELECT DISTINCT p.collection_id FROM playlist_items p LEFT JOIN tmdb_collections c ON c.id=p.collection_id
-               WHERE p.collection_id>0 AND (c.id IS NULL OR c.fetched_at<?) LIMIT ?""", (cutoff, PARTS_BATCH),
+               WHERE p.collection_id>0 AND (c.id IS NULL OR c.fetched_at<?)""", (cutoff,),
         ).fetchall()]
+    stale = [collection_id for collection_id in stale if _due("collection", collection_id, now)][:PARTS_BATCH]
     client = TMDBClient()
     refreshed = 0
     for collection_id in stale:
         try:
             data = await client.collection_details(collection_id)
         except Exception as exc:
-            event_logger().warning("completion_parts_failed", extra={"collection_id": collection_id, "error": safe_error(exc)})
+            if _not_found(exc):
+                # TMDB 已删除这个系列：这些影片改记为不属于任何系列，不再每次同步都去读。
+                event_logger().info("completion_collection_missing", extra={"collection_id": collection_id})
+                with connect() as conn:
+                    conn.execute("UPDATE playlist_items SET collection_id=0 WHERE collection_id=?", (collection_id,))
+                    conn.execute("DELETE FROM tmdb_collections WHERE id=?", (collection_id,))
+                continue
+            _record_failure("collection", collection_id, "completion_parts_failed", exc)
             continue
+        _failures.pop(("collection", collection_id), None)
         parts = [
             {"id": to_int(part.get("id")), "title": part.get("title") or part.get("original_title") or "",
              "original_title": part.get("original_title") or "", "release_date": part.get("release_date") or "",
@@ -217,6 +257,7 @@ async def add_and_search(tmdb_ids: list[int]) -> dict[str, Any]:
         index = library_index(conn)
         if not searchable_site_ids(conn):
             raise HTTPException(422, "请先在馆务中选择至少一个参与搜索的站点")
+        begin_search_task_slot(conn)  # 名额已满就先拒绝，不必再读 TMDB
     todo = [tmdb_id for tmdb_id in unique if tmdb_id not in index]
     skipped = [{"tmdb_id": tmdb_id, "reason": "已在片单里" if index.get(tmdb_id) is not None else ""} for tmdb_id in unique if tmdb_id in index]
     client = TMDBClient()
@@ -229,7 +270,9 @@ async def add_and_search(tmdb_ids: list[int]) -> dict[str, Any]:
     if not details:
         raise HTTPException(422, "没有可以加入的影片")
     item_ids: list[int] = []
+    # 占寻片名额、写入影片、建寻片任务在同一个事务里：名额已满时（429）整体回滚，不留下“已入片单却没寻片”的影片。
     with connect() as conn:
+        begin_search_task_slot(conn)
         playlist_id = completion_playlist_id(conn)
         rank = to_int(conn.execute("SELECT COALESCE(MAX(rank_no),0) FROM playlist_items WHERE playlist_id=?", (playlist_id,)).fetchone()[0])
         for tmdb_id, data in details.items():
@@ -243,14 +286,12 @@ async def add_and_search(tmdb_ids: list[int]) -> dict[str, Any]:
                 (playlist_id, rank, data.get("imdb_id") or None, original, to_int(year) if year.isdigit() else None,
                  title if has_han(title) else None, tmdb_id, _collection_id(data)),
             ).lastrowid))
-    for item_id, (tmdb_id, data) in zip(item_ids, details.items()):
-        persist_tmdb_item(item_id, data, data.get("imdb_id"))
-    with connect() as conn:
-        begin_search_task_slot(conn)
         task_id = insert_search_task(
             conn, playlist_id, range_start=rank - len(item_ids) + 1, range_end=rank, trigger="completion",
             site_ids=searchable_site_ids(conn), item_ids=item_ids,
         )
+    for item_id, (tmdb_id, data) in zip(item_ids, details.items()):
+        persist_tmdb_item(item_id, data, data.get("imdb_id"))
     event_logger().info("completion_added", extra={"detail": f"补全：加入 {len(item_ids)} 部影片并开始寻片"})
     SEARCH.start(task_id, run_search(task_id))
     return {"added": len(item_ids), "task_id": task_id, "playlist_id": playlist_id, "skipped": skipped}

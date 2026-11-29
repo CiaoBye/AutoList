@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -46,6 +47,8 @@ from .services.automation import sync_scheduler
 from .tasks import recover_after_restart
 from .clients import close_search_clients
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -75,6 +78,77 @@ app = FastAPI(
     redoc_url="/redoc" if _ENABLE_DOCS else None,
     openapi_url="/openapi.json" if _ENABLE_DOCS else None,
 )
+# 只压缩文本类响应（界面脚本、样式、HTML、接口 JSON、SVG）；图片等已压缩的内容按响应的 content-type 判断后原样传输，
+# 不按路径猜（海报接口有 /poster、/tmdb-poster、/fanart-poster 等多种写法）。
+_COMPRESSIBLE_TYPES = ("text/", "application/json", "application/javascript", "application/manifest+json",
+                       "application/xml", "image/svg+xml")
+_COMPRESS_MIN_BYTES = 1024
+
+
+def _compressible(headers: MutableHeaders) -> bool:
+    content_type = headers.get("content-type", "").lower()
+    return (
+        "content-encoding" not in headers
+        and content_type.startswith(_COMPRESSIBLE_TYPES)
+        and not content_type.startswith("text/event-stream")
+    )
+
+
+class TextCompressionMiddleware:
+    """文本类响应用 gzip 传输（压缩后约为原来的三成）；其余原样传输。支持分块发送的文件响应。"""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or "gzip" not in Headers(scope=scope).get("accept-encoding", "").lower():
+            await self.app(scope, receive, send)
+            return
+        pending: Message | None = None
+        compressor: Any = None
+
+        async def wrapped(message: Message) -> None:
+            nonlocal pending, compressor
+            if message["type"] == "http.response.start":
+                pending = message  # 等第一块正文到了，才知道要不要压缩
+                return
+            if message["type"] != "http.response.body":
+                await send(message)
+                return
+            body: bytes = message.get("body", b"")
+            more: bool = message.get("more_body", False)
+            if pending is not None:
+                start, pending = pending, None
+                headers = MutableHeaders(raw=start["headers"])
+                # 只压完整的 200 响应：206 分段、304 等照原样，免得 Content-Range 与压缩后的正文对不上。
+                if start.get("status") != 200 or not _compressible(headers) or (not more and len(body) < _COMPRESS_MIN_BYTES):
+                    await send(start)
+                    await send(message)
+                    return
+                compressor = zlib.compressobj(6, zlib.DEFLATED, 31)  # 31：gzip 格式
+                headers["Content-Encoding"] = "gzip"
+                headers.add_vary_header("Accept-Encoding")
+                for name in ("content-length", "accept-ranges"):
+                    if name in headers:
+                        del headers[name]
+                data = compressor.compress(body)
+                if not more:
+                    data += compressor.flush()
+                    headers["Content-Length"] = str(len(data))
+                await send(start)
+                await send({"type": "http.response.body", "body": data, "more_body": more})
+                return
+            if compressor is None:
+                await send(message)
+                return
+            data = compressor.compress(body)
+            if not more:
+                data += compressor.flush()
+            await send({"type": "http.response.body", "body": data, "more_body": more})
+
+        await self.app(scope, receive, wrapped)
+
+
 app.mount("/assets", StaticFiles(directory=Path(__file__).parent / "static"), name="assets")
 system_routes.APP_VERSION = app.version
 
@@ -220,10 +294,12 @@ async def security_headers_middleware(request: Request, call_next):  # type: ign
     style-src needs 'unsafe-inline', but scripts stay 'self'-only.
     """
     response = await call_next(request)
-    if request.url.path.startswith("/assets/"):
-        # app.js 以 ES 模块导入 ./js/core.js，模块地址不带版本号；没有显式缓存策略时
-        # 浏览器会按启发式规则继续使用旧模块，升级后新旧脚本混用甚至导入失败。
-        # no-cache 仍可缓存，只是每次用 ETag 确认，未变化时服务端返回 304。
+    path = request.url.path
+    if path.startswith("/assets/ui/assets/") and response.status_code == 200:
+        # Vite 产物的文件名带内容哈希，内容变了地址就变：可以长期缓存，打开页面不必逐个回源确认。
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    elif path.startswith("/assets/"):
+        # 其余静态文件（图标、清单）地址不带版本号：no-cache 仍可缓存，只是每次用 ETag 确认，未变化时返回 304。
         response.headers.setdefault("Cache-Control", "no-cache")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -234,3 +310,7 @@ async def security_headers_middleware(request: Request, call_next):  # type: ign
         "img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
     )
     return response
+
+
+# 最后加入的在最外层：压缩的是其他中间件处理完的最终响应。
+app.add_middleware(TextCompressionMiddleware)

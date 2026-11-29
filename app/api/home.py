@@ -40,8 +40,6 @@ async def home(playlist_id: int | None = None) -> dict[str, Any]:
         paused_sites = auto_paused_site_names(conn)
         tasks = active_tasks(conn)
     sync.kick()
-    projected = await project_films(items)
-    counts = status_counts(projected)
     in_library = [item for item in items if item.get("library_state") == "in_library"]
     if settings.dashboard_random_posters:
         # “首页随机海报”：每天换一组，同一天内保持稳定。
@@ -49,9 +47,12 @@ async def home(playlist_id: int | None = None) -> dict[str, Any]:
         recent_items = sorted(in_library, key=lambda item: (to_int(item["id"]) * 1103515245 + seed) & 0x7FFFFFFF)[:HOME_SHELF_SIZE]
     else:
         recent_items = sorted(in_library, key=lambda item: str(item.get("library_checked_at") or ""), reverse=True)[:HOME_SHELF_SIZE]
+    # 先补齐海报引用（就地写回影片），再一次算出全部影片的状态，最近入馆直接从中取。
     await hydrate_recent_emby_posters(recent_items)
+    projected = await project_films(items)
+    counts = status_counts(projected)
     recent_ids = [to_int(item["id"]) for item in recent_items]
-    by_id = {film["id"]: film for film in await project_films(recent_items)} if recent_items else {}
+    by_id = {film["id"]: film for film in projected}
     todos: list[dict[str, Any]] = []
 
     def add(key: str, count: int, **extra: Any) -> None:

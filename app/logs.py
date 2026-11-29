@@ -58,6 +58,7 @@ class JsonLineFormatter(logging.Formatter):
 
 
 _TOKEN_QUERY = re.compile(r"([?&]token=)[^&\s\"]+")
+_HEALTH_ACCESS = re.compile(r'"GET /api/health(?:\?[^"]*)? HTTP/[^"]+" 200\b')
 
 
 class RedactTokenFilter(logging.Filter):
@@ -69,9 +70,34 @@ class RedactTokenFilter(logging.Filter):
         return True
 
 
+class HealthCheckFilter(logging.Filter):
+    """过滤容器健康探针的常规 GET /api/health 200 访问日志，保留异常响应与其他接口日志。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 5:
+            _, method, full_path, _, status_code = args[:5]
+            path = str(full_path).split("?", 1)[0]
+            try:
+                is_200 = int(status_code) == 200
+            except (TypeError, ValueError):
+                is_200 = False
+            return not (method == "GET" and path == "/api/health" and is_200)
+        return not _HEALTH_ACCESS.search(record.getMessage())
+
+
+def _install_access_log_filters() -> None:
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(item, RedactTokenFilter) for item in access.filters):
+        access.addFilter(RedactTokenFilter())
+    if not any(isinstance(item, HealthCheckFilter) for item in access.filters):
+        access.addFilter(HealthCheckFilter())
+
+
 def configure_logging() -> None:
     """幂等初始化文件日志；data_dir 变更（测试）后重新指向新目录。"""
     global _configured
+    _install_access_log_filters()
     logs_dir = Path(settings.data_dir) / "logs"
     try:
         logs_dir.mkdir(parents=True, exist_ok=True)
@@ -92,9 +118,6 @@ def configure_logging() -> None:
         old_handler.close()
     logger.addHandler(handler)
     logger.propagate = False
-    access = logging.getLogger("uvicorn.access")
-    if not any(isinstance(item, RedactTokenFilter) for item in access.filters):
-        access.addFilter(RedactTokenFilter())
     _configured = True
 
 

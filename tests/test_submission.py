@@ -1068,6 +1068,35 @@ class DownloadsPageTests(IsolatedAppTestCase):
         self.assertEqual((by_hash["h1"]["film_id"], by_hash["h1"]["site"]), (item_id, "站点B"))
         self.assertEqual((by_hash["h2"]["film_id"], by_hash["h2"]["site"]), (None, None))
 
+    async def test_downloads_fallback_matching_is_cached_by_torrent_name(self) -> None:
+        from app.services import downloads
+
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,created_at) VALUES('P',?)", (utc_now(),)).lastrowid)
+            item_id = to_int(conn.execute(
+                """INSERT INTO playlist_items(playlist_id,rank_no,original_title,year,tmdb_title,tmdb_original_title,tmdb_year)
+                   VALUES(?,1,'Stalker',1979,'潜行者','Сталкер',1979)""",
+                (playlist_id,),
+            ).lastrowid)
+            conn.execute(
+                """INSERT INTO download_history(playlist_item_id,title,torrent_name,site_name,success,message,created_at)
+                   VALUES(?,'潜行者','潜行者 Stalker 1979','站点B',1,'ok',?)""",
+                (item_id, utc_now()),
+            )
+        torrents = [{"hashString": "h1", "name": "Stalker.1979.1080p.BluRay", "status": 4, "percentDone": 0.5}]
+        overview = AsyncMock(return_value={"torrents": torrents, "download_bps": 0, "upload_bps": 0, "free_bytes": None})
+        fallback = patch.object(downloads, "_fallback_film", wraps=downloads._fallback_film)
+        with patch.object(settings, "tr_base_url", "http://tr.example:9091"), \
+             patch("app.services.downloads.TransmissionClient.overview", new=overview), fallback as counted:
+            first = await downloads.downloads_overview()
+            second = await downloads.downloads_overview()
+            self.assertEqual(counted.call_count, 1)  # 第二次直接用记住的结果
+            with connect() as conn:
+                conn.execute("UPDATE playlist_items SET tmdb_year=1980 WHERE id=?", (item_id,))
+            await downloads.downloads_overview()
+            self.assertEqual(counted.call_count, 2)  # 影片的标题字段变了，重新匹配
+        self.assertEqual([page["items"][0]["film_id"] for page in (first, second)], [item_id, item_id])
+
     async def test_downloads_report_transmission_errors(self) -> None:
         from app.services.downloads import downloads_overview
 

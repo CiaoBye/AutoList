@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..clients import EmbyClient
@@ -66,8 +67,15 @@ async def hydrate_recent_emby_posters(items: list[dict[str, Any]]) -> None:
 
 # 还没入馆的影片定时向 Emby 复查：经 AutoList 提交或在 MoviePilot 手动下载的，整理进 Emby 后都自动入馆，
 # 不必手动“刷新 Emby 状态”。每次最多查 LIBRARY_RECHECK_LIMIT 部，最久没查过的在前。
+# 已入馆的影片每天复查一次（在 Emby 里删了文件、换了版本），每次顺带最多查 OWNED_RECHECK_LIMIT 部，分摊到一天里。
 LIBRARY_RECHECK_INTERVAL_SECONDS = 5 * 60
 LIBRARY_RECHECK_LIMIT = 300
+OWNED_RECHECK_LIMIT = 60
+OWNED_RECHECK_AGE = timedelta(days=1)
+# 已入馆的影片查不到时先不改状态（Emby 正在重扫媒体库、硬盘暂时掉线都会查不到），隔至少一小时再查一次仍查不到才改。
+# 记在进程里即可：重启后从头计，只会更保守。
+OWNED_MISS_CONFIRM_SECONDS = 3600
+_owned_misses: dict[int, float] = {}
 _last_recheck_monotonic: float | None = None
 
 
@@ -98,6 +106,7 @@ def kick_library_recheck() -> None:
 async def recheck_library_states(item_ids: list[int] | None = None) -> int:
     """复查尚未入馆的影片在 Emby 里的状态，返回新入馆的数量。查询失败的影片保持原状态。
 
+    不给 ``item_ids`` 时顺带复查一批超过一天没核对的已入馆影片（含画质、体积与版本数），连续两次查不到才改为不在馆里；
     给出 ``item_ids`` 时只查这几部（如正在下载的），不影响全量复查的间隔。"""
     global _last_recheck_monotonic
     if item_ids is None:
@@ -108,6 +117,13 @@ async def recheck_library_states(item_ids: list[int] | None = None) -> int:
         return 0
     with connect() as conn:
         items = film_queries.films_awaiting_library(conn, LIBRARY_RECHECK_LIMIT, item_ids)
+        if item_ids is None:
+            cutoff = (datetime.now(timezone.utc) - OWNED_RECHECK_AGE).isoformat()
+            now = time.monotonic()
+            items += [
+                item for item in film_queries.films_owned_due(conn, OWNED_RECHECK_LIMIT, cutoff)
+                if now - _owned_misses.get(int(item["id"]), -OWNED_MISS_CONFIRM_SECONDS) >= OWNED_MISS_CONFIRM_SECONDS
+            ]
     if not items:
         return 0
     emby = EmbyClient()
@@ -121,11 +137,18 @@ async def recheck_library_states(item_ids: list[int] | None = None) -> int:
                 emby, canonical_item_title(item), canonical_item_year(item), item["tmdb_id"],
                 item["tmdb_imdb_id"] or item["imdb_id"],
             )
+            facts = await library_facts(emby, item["tmdb_id"], item["tmdb_imdb_id"] or item["imdb_id"]) if state == "in_library" else None
         if state == "unknown":
             return
-        arrived += state == "in_library"
+        item_id = int(item["id"])
+        if item.get("library_state") == "in_library" and state != "in_library":
+            if item_id not in _owned_misses:
+                _owned_misses[item_id] = time.monotonic()  # 第一次查不到：先记下，一小时后再确认
+                return
+        _owned_misses.pop(item_id, None)
+        arrived += state == "in_library" and item.get("library_state") != "in_library"
         with connect() as conn:
-            film_queries.save_library_state(conn, int(item["id"]), state, emby_item_id, image_tag)
+            film_queries.save_library_state(conn, item_id, state, emby_item_id, image_tag, facts)
 
     await asyncio.gather(*(inspect(item) for item in items))
     return arrived
@@ -193,12 +216,8 @@ async def run_library_scan(task_id: int) -> None:
                 rank = item.get("rank_no") if item else item_id
                 errors.append(f"#{rank} {error_message}")
             with connect() as conn:
-                conn.execute(
-                    """UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=?,
-                       library_tier=?,library_size=?,library_copies=? WHERE id=?""",
-                    (state, utc_now(), emby_item_id, image_tag, facts["tier"] if facts else None,
-                     facts["size"] if facts else None, facts["copies"] if facts else None, item_id),
-                )
+                # 读版本失败（facts 为空）时保留原有的画质、体积与版本数，不清空。
+                film_queries.save_library_state(conn, item_id, state, emby_item_id, image_tag, facts)
             update_library_task(task_id, completed=completed, in_library=in_library, strm=strm)
         if errors:
             status = "failed" if len(errors) == len(items) else "partial"

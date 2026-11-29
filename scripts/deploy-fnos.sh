@@ -68,29 +68,40 @@ else
   echo "⚠️  未找到运行中的 ${CONTAINER} 容器，跳过备份。"
 fi
 
-# 3. 飞牛本地 Docker 原生构建
+# 3. 飞牛本地 Docker 原生构建（统一使用 latest 标签并记录旧镜像 ID，便于验收后清理）
 echo "🔨 [3/4] 在飞牛 NAS 上执行 Docker 原生构建 (利用本地缓存)..."
-ssh "${FNOS_HOST}" "docker build --build-arg NODE_IMAGE=${NODE_IMAGE} -t autolist:local -t ayuanaa/autolist:latest ${REMOTE_SRC}"
+OLD_IMAGE_ID="$(ssh "${FNOS_HOST}" "docker images -q ayuanaa/autolist:latest | head -n 1" 2>/dev/null || true)"
+ssh "${FNOS_HOST}" "docker build --build-arg NODE_IMAGE=${NODE_IMAGE} -t ayuanaa/autolist:latest ${REMOTE_SRC}"
 
 # 4. 平滑重启容器
 echo "🔄 [4/4] 正在重启飞牛上的 AutoList 容器..."
 ssh "${FNOS_HOST}" "docker compose -f ${REMOTE_COMPOSE} up -d --force-recreate"
 
-# 5. 验证健康状态
-echo "🩺 正在验证服务健康状态..."
-for i in {1..15}; do
+# 5. 验证健康状态：必须返回本次部署的版本号才算成功（旧容器仍在响应、或 60 秒内没就绪都按失败退出）。
+EXPECTED_VERSION=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' "${SCRIPT_DIR}/../app/config.py" | head -n 1)
+echo "🩺 正在验证服务健康状态（期望版本 v${EXPECTED_VERSION}）..."
+VERSION="unknown"
+for i in {1..60}; do
   if curl -fsSL "${WEB_URL}/api/health" -o /tmp/autolist-health.json 2>/dev/null; then
     VERSION=$(python3 -c "import json; print(json.load(open('/tmp/autolist-health.json')).get('version', 'unknown'))")
-    echo "✅ 部署成功！AutoList 当前运行版本: v${VERSION}"
-    echo "👉 访问地址: ${WEB_URL}"
-    break
+    if [ "${VERSION}" = "${EXPECTED_VERSION}" ]; then
+      echo "✅ 部署成功！AutoList 当前运行版本: v${VERSION}"
+      echo "👉 访问地址: ${WEB_URL}"
+      break
+    fi
+  fi
+  if [ "$i" -eq 60 ]; then
+    echo "❌ 健康检查未通过：60 秒内没有返回 v${EXPECTED_VERSION}（最后读到 v${VERSION}），请查看容器日志。"
+    exit 1
   fi
   sleep 1
-  if [ "$i" -eq 15 ]; then
-    echo "⚠️ 容器已启动，但健康检查接口暂未就绪，请稍后访问 ${WEB_URL} 查看日志。"
-  fi
 done
-# 6. 清理被替换下来的 AutoList 悬空镜像：只删 Cmd 含 app.main:app 的（飞牛上还有别的项目的悬空镜像，不能碰）。
+# 6. 清理被替换下来的旧镜像与 AutoList 悬空镜像
+NEW_IMAGE_ID="$(ssh "${FNOS_HOST}" "docker images -q ayuanaa/autolist:latest | head -n 1" 2>/dev/null || true)"
+if [ -n "${OLD_IMAGE_ID}" ] && [ -n "${NEW_IMAGE_ID}" ] && [ "${OLD_IMAGE_ID}" != "${NEW_IMAGE_ID}" ]; then
+  ssh "${FNOS_HOST}" "docker rmi '${OLD_IMAGE_ID}'" >/dev/null 2>&1 || true
+  echo "🧹 已删除被替换的旧镜像 ${OLD_IMAGE_ID}"
+fi
 CLEANED=$(ssh "${FNOS_HOST}" 'n=0; for id in $(docker images -f dangling=true -q); do c=$(docker image inspect -f "{{.Config.Cmd}}{{.Config.Entrypoint}}" $id 2>/dev/null); case "$c" in *app.main:app*) docker rmi $id >/dev/null 2>&1 && n=$((n+1));; esac; done; echo $n' 2>/dev/null || echo 0)
 echo "🧹 已清理 AutoList 悬空镜像 ${CLEANED} 个"
 echo "==============================================="

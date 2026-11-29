@@ -14,7 +14,14 @@ export interface Loadable<T> {
  * 页面隐藏时暂停，避免没有进行中任务时持续请求。
  */
 // 各页面上一次读到的数据：再次进入页面时先显示它，后台重新读取后替换，避免每次都从空白开始等接口。
+// 只记最近用过的 LOADED_LIMIT 个条件（片单、筛选、搜索词、页码的组合），长时间开着也不会一直涨。
 const loaded = new Map<string, unknown>();
+const LOADED_LIMIT = 60;
+const remember = (key: string, value: unknown) => {
+  loaded.delete(key);
+  loaded.set(key, value);
+  while (loaded.size > LOADED_LIMIT) loaded.delete(loaded.keys().next().value as string);
+};
 
 /**
  * 读取数据并可定时刷新。给出 ``cacheKey`` 时记住上次的结果：同一个 key 再次进入时立即显示旧数据（``loading`` 仍为真，
@@ -47,7 +54,7 @@ export function useLoad<T>(
     try {
       const next = await loaderRef.current(controller.signal);
       if (controller.signal.aborted) return;
-      if (keyRef.current !== undefined) loaded.set(keyRef.current, next);
+      if (keyRef.current !== undefined) remember(keyRef.current, next);
       setData(next);
       setError(null);
     } catch (reason) {

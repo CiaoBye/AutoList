@@ -10,6 +10,9 @@ import httpx
 from ..config import settings
 from ..outbound import safe_request
 
+# Emby 在局域网里，单次请求不该很久；与 MoviePilot 的超时设置无关。
+EMBY_TIMEOUT_SECONDS = 20.0
+
 
 def quality_tier(width: Any, height: Any) -> int | None:
     """按画面宽度归到 2160 / 1080 / 720 / 480 档（宽银幕片的高度会被裁掉，不能只看高度）。"""
@@ -35,7 +38,7 @@ class EmbyClient:
     async def check(self) -> dict[str, Any]:
         if not settings.emby_base_url or not settings.emby_api_key:
             return {"ok": False, "configured": False, "message": "未配置 Emby"}
-        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False) as client:
+        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=EMBY_TIMEOUT_SECONDS, follow_redirects=False) as client:
             response = await safe_request(
                 client, "GET", "/emby/System/Info", params=self._params(), label="Emby 地址", allow_private=True,
             )
@@ -52,7 +55,7 @@ class EmbyClient:
             **self._params(), "IncludeItemTypes": "Movie", "Recursive": "true",
             "Fields": "Path,ProviderIds,ProductionYear,OriginalTitle,ImageTags", "Limit": 50,
         }
-        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False) as client:
+        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=EMBY_TIMEOUT_SECONDS, follow_redirects=False) as client:
             exact_matches: list[dict[str, Any]] = []
             for provider, provider_id in (("tmdb", tmdb_id), ("imdb", imdb_id)):
                 if not provider_id:
@@ -109,7 +112,7 @@ class EmbyClient:
             "Fields": "Path,MediaSources", "Limit": 20,
         }
         items: list[dict[str, Any]] = []
-        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False) as client:
+        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=EMBY_TIMEOUT_SECONDS, follow_redirects=False) as client:
             for provider, provider_id in (("tmdb", tmdb_id), ("imdb", imdb_id)):
                 if not provider_id:
                     continue
@@ -150,7 +153,7 @@ class EmbyClient:
             return set(), set()
         tmdb_ids: set[int] = set()
         imdb_ids: set[str] = set()
-        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False) as client:
+        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=EMBY_TIMEOUT_SECONDS, follow_redirects=False) as client:
             response = await safe_request(client, "GET", "/emby/Users", params=self._params(), label="Emby 地址", allow_private=True)
             response.raise_for_status()
             user_ids = [str(user["Id"]) for user in response.json() if user.get("Id")][:10]
@@ -180,7 +183,7 @@ class EmbyClient:
     async def poster(self, item_id: str) -> tuple[bytes, str]:
         if not settings.emby_base_url or not settings.emby_api_key:
             raise RuntimeError("未配置 Emby")
-        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False) as client:
+        async with httpx.AsyncClient(base_url=settings.emby_base_url, timeout=EMBY_TIMEOUT_SECONDS, follow_redirects=False) as client:
             response = await safe_request(
                 client, "GET", f"/emby/Items/{item_id}/Images/Primary",
                 params={**self._params(), "maxHeight": 720, "quality": 90}, label="Emby 地址", allow_private=True,

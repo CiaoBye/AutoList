@@ -127,12 +127,32 @@ def films_awaiting_library(conn: Any, limit: int, item_ids: list[int] | None = N
     ).fetchall())
 
 
+def films_owned_due(conn: Any, limit: int, checked_before: str) -> list[dict[str, Any]]:
+    """已入馆、上次向 Emby 核对早于 ``checked_before`` 的影片，最久没查过的在前（每日复查）。"""
+    return rows_to_dicts(conn.execute(
+        """SELECT * FROM playlist_items WHERE library_state='in_library' AND tmdb_id IS NOT NULL
+           AND (library_checked_at IS NULL OR library_checked_at<?)
+           ORDER BY library_checked_at IS NOT NULL, library_checked_at LIMIT ?""",
+        (checked_before, limit),
+    ).fetchall())
+
+
 def save_library_state(
     conn: Any, item_id: int, state: str, emby_item_id: str | None, image_tag: str | None,
+    facts: dict[str, Any] | None = None,
 ) -> None:
+    """写入入馆状态。不在馆里时清空画质、体积与版本数；在馆但这次没读到版本（``facts`` 为空）时保留原记录。"""
+    if state == "in_library" and facts is None:
+        conn.execute(
+            "UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=? WHERE id=?",
+            (state, utc_now(), emby_item_id, image_tag, item_id),
+        )
+        return
     conn.execute(
-        "UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=? WHERE id=?",
-        (state, utc_now(), emby_item_id, image_tag, item_id),
+        """UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=?,
+           library_tier=?,library_size=?,library_copies=? WHERE id=?""",
+        (state, utc_now(), emby_item_id, image_tag, facts["tier"] if facts else None,
+         facts["size"] if facts else None, facts["copies"] if facts else None, item_id),
     )
 
 
@@ -140,9 +160,14 @@ def library_overview(conn: Any, playlist_id: int | None) -> dict[str, Any]:
     """已入馆影片的画质分布、重复版本数与体积合计（可限定片单）。"""
     where = "library_state='in_library'" + (" AND playlist_id=?" if playlist_id is not None else "")
     params = (playlist_id,) if playlist_id is not None else ()
-    rows = conn.execute(
-        f"SELECT library_tier,library_copies,library_size FROM playlist_items WHERE {where}", params,  # nosec B608
-    ).fetchall()
+    # 同一部影片在多个片单里是同一份文件：按 TMDB 编号只算一次（取最近核对过的那条）。
+    unique: dict[Any, Any] = {}
+    for row in conn.execute(
+        f"""SELECT id,tmdb_id,library_tier,library_copies,library_size FROM playlist_items WHERE {where}
+            ORDER BY library_checked_at IS NULL, library_checked_at DESC""", params,  # nosec B608
+    ).fetchall():
+        unique.setdefault(row["tmdb_id"] or f"item-{row['id']}", row)
+    rows = list(unique.values())
     tiers: dict[str, int] = {"2160": 0, "1080": 0, "720": 0, "480": 0, "unknown": 0}
     for row in rows:
         key = str(row["library_tier"]) if row["library_tier"] else "unknown"

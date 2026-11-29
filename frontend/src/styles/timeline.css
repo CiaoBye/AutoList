@@ -146,4 +146,11 @@ a.timeline-title:hover {
   .timeline-stamp {
     transform: none;
   }
+
+  /* 手指点按：上下各扩出 8px 的点按区域，不改变行高。 */
+  a.timeline-title {
+    display: inline-block;
+    padding-block: var(--space-2);
+    margin-block: calc(-1 * var(--space-2));
+  }
 }

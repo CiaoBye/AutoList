@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { SetupGuide } from "../components/SetupGuide";
 import { ImportDialog } from "../components/ImportDialog";
@@ -116,9 +116,13 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
     }
   }, [home.error]);
   // 切回本页时立即刷新，待办不滞后于在别处所做的操作（如手动下载、站点验证）。
+  // 打开页面时 focus 与 visibilitychange 也会触发：两秒内已读过就不再重复请求。
+  const lastRefresh = useRef(Date.now());
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === "visible") void home.reload();
+      if (document.visibilityState !== "visible" || Date.now() - lastRefresh.current < 2000) return;
+      lastRefresh.current = Date.now();
+      void home.reload();
     };
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("focus", refresh);
@@ -136,9 +140,14 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
     [data?.playlist_id],
   );
   const tonightFilms = hasNext ? [] : tonight.data ?? [];
-  const overview = useLoad<LibraryOverview>(
-    (signal) => api<LibraryOverview>(`/api/library/overview${data?.playlist_id == null ? "" : `?playlist_id=${data.playlist_id}`}`, { signal }),
-    [data?.playlist_id],
+  // 等首页数据到了、知道是哪份片单再读，免得先按“全部片单”读一次再按片单读一次。
+  const homeReady = data !== null;
+  const overview = useLoad<LibraryOverview | null>(
+    (signal) =>
+      homeReady
+        ? api<LibraryOverview>(`/api/library/overview${data?.playlist_id == null ? "" : `?playlist_id=${data.playlist_id}`}`, { signal })
+        : Promise.resolve(null),
+    [homeReady, data?.playlist_id],
   );
   const recentLines = hasNext || tonightFilms.length ? 1 : 2;
   const shelfLines = [...(hasNext ? [1] : []), ...(tonightFilms.length ? [1] : []), ...(data?.recent.length ? [recentLines] : [])];
@@ -487,7 +496,7 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
               films={tonightFilms}
               playlistId={playlistId}
               action={{ label: "换一批", onClick: () => void tonight.reload() }}
-              link={{ label: `全部未看`, href: href("/films", { playlist: playlistId, status: "watch:unwatched" }) }}
+              link={playlist && playlist.watched_count > 0 ? { label: `全部未看`, href: href("/films", { playlist: playlistId, status: "watch:unwatched" }) } : undefined}
             />
           )
         : null}
@@ -558,7 +567,7 @@ interface ShelfProps {
   id: string;
   films: Film[];
   playlistId: number;
-  link: { label: string; href: string };
+  link?: { label: string; href: string };
   /** 标题旁的小按钮（如“换一批”）。 */
   action?: { label: string; onClick: () => void };
   ranked?: boolean;
@@ -579,7 +588,7 @@ function Shelf({ title, id, films, playlistId, link, action, ranked = false, car
         </h2>
         <span class="shelf-head-links">
           {action ? <button class="btn btn-small" type="button" onClick={action.onClick}>{action.label}</button> : null}
-          <a href={link.href}>{link.label}</a>
+          {link ? <a href={link.href}>{link.label}</a> : null}
         </span>
       </div>
       <div

@@ -228,7 +228,8 @@ export function Films({ route }: { route: Route }) {
                 画质 {status === "tier:unknown" ? "未知" : `${status.slice(5)}p`} <span class="count">{counts[status] ?? 0}</span> ×
               </a>
             ) : null}
-            {counts["watch:watched"] + counts["watch:unwatched"] > 0
+            {/* Emby 里一部都没看过时，“未看”就是全部已入馆、“已看”恒为 0，不显示这组筛选（正在用时仍显示，方便取消）。 */}
+            {counts["watch:watched"] > 0 || status.startsWith("watch:")
               ? (["watch:unwatched", "watch:watched"] as const).map((key) => (
                   <a
                     key={key}

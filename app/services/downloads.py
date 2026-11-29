@@ -75,18 +75,50 @@ def _film_index() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]],
     return by_hash, by_name, list(films.values())
 
 
-def _match_film(
+def _direct_film(
     torrent: dict[str, Any], by_hash: dict[str, dict[str, Any]], by_name: dict[str, dict[str, Any]],
-    films: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """先按种子 hash，再按名称；都对不上时按片名与年份，只有唯一一部影片匹配才算。"""
-    film = by_hash.get(str(torrent.get("hashString") or "").strip().casefold()) \
+    return by_hash.get(str(torrent.get("hashString") or "").strip().casefold()) \
         or by_name.get(normalized_download_name(torrent.get("name")))
-    if film:
-        return film
-    name = str(torrent.get("name") or "")
+
+
+def _fallback_film(name: str, films: list[dict[str, Any]]) -> int | None:
+    """按片名与年份兜底：只有唯一一部影片匹配才算，返回它的影片编号。"""
     found = [item for item in films if strict_torrent_matches_item(item, name)]
-    return found[0] if len(found) == 1 else None
+    return to_int(found[0]["id"]) if len(found) == 1 else None
+
+
+# 兜底匹配每对都要做标题切词，几百个种子 × 几百部影片在 NAS 上要十几秒：按种子名记住结果，提交过的影片
+# （编号与标题字段）变了才整体重算；没记过的放到线程里算，不卡住事件循环。
+_FALLBACK_FIELDS = ("id", "original_title", "chinese_title", "tmdb_title", "tmdb_original_title", "year", "tmdb_year",
+                    "tmdb_alt_titles_json")
+_fallback_cache: tuple[int, dict[str, int | None]] = (0, {})
+
+
+def _films_signature(films: list[dict[str, Any]]) -> int:
+    return hash(tuple(tuple(str(item.get(field) or "") for field in _FALLBACK_FIELDS) for item in films))
+
+
+async def _match_films(
+    torrents: list[dict[str, Any]], by_hash: dict[str, dict[str, Any]], by_name: dict[str, dict[str, Any]],
+    films: list[dict[str, Any]],
+) -> list[dict[str, Any] | None]:
+    """先按种子 hash，再按名称；都对不上时按片名与年份兜底（结果按种子名缓存）。"""
+    global _fallback_cache
+    direct = [_direct_film(torrent, by_hash, by_name) for torrent in torrents]
+    signature = _films_signature(films)
+    cache = _fallback_cache[1] if _fallback_cache[0] == signature else {}
+    names = {str(torrent.get("name") or "") for torrent, film in zip(torrents, direct) if film is None}
+    pending = sorted(name for name in names if name not in cache)
+    if pending:
+        results = await asyncio.to_thread(lambda: [_fallback_film(name, films) for name in pending])
+        cache = {**{name: cache[name] for name in names if name in cache}, **dict(zip(pending, results))}
+    _fallback_cache = (signature, cache)
+    by_id = {to_int(item["id"]): item for item in films}
+    return [
+        film or by_id.get(cache.get(str(torrent.get("name") or "")) or 0)
+        for torrent, film in zip(torrents, direct)
+    ]
 
 
 # 不是 AutoList 提交的种子：先查 MoviePilot 下载历史（按 hash），再按种子名识别；结果缓存在 torrent_media。
@@ -306,7 +338,7 @@ async def downloads_overview() -> dict[str, Any]:
         return {"configured": True, "error": f"无法读取 Transmission：{reason}", "items": [],
                 "summary": None, "web_url": client.web_url(), "checked_at": utc_now()}
     by_hash, by_name, films = _film_index()
-    matched = [(torrent, _match_film(torrent, by_hash, by_name, films)) for torrent in data["torrents"]]
+    matched = list(zip(data["torrents"], await _match_films(data["torrents"], by_hash, by_name, films)))
     unknown = [torrent for torrent, film in matched if film is None]
     try:
         await asyncio.wait_for(identify_torrents(unknown), timeout=IDENTIFY_TIMEOUT_SECONDS)

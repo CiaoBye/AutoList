@@ -243,6 +243,11 @@ async def research_waiting(projected: list[dict[str, Any]], pending: list[dict[s
     return started
 
 
+def _pending_films() -> list[dict[str, Any]]:
+    with connect() as conn:
+        return [item for item in film_queries.playlist_items(conn, None) if item.get("library_state") != "in_library"]
+
+
 async def _run() -> dict[str, Any]:
     started = time.monotonic()
     # 缓存在原地刷新：先读到新数据再替换，同时到达的页面请求读到的永远是完整的缓存，不必自己再去读一遍。
@@ -258,8 +263,17 @@ async def _run() -> dict[str, Any]:
     for name, label in (("moviepilot", "MoviePilot"), ("emby", "Emby")):
         if isinstance(sources[name], BaseException):
             sources[name] = _failed(label, sources[name])  # type: ignore[arg-type]
+
+    async def step(name: str, work: Any, default: Any = None) -> Any:
+        """每一步各自兜底：某一步出错只记那一步，后面的步骤照常执行。"""
+        try:
+            return await work
+        except Exception as exc:
+            event_logger().warning("sync_step_failed", extra={"stage": name, "error": safe_error(exc)})
+            return default
+
     if sources["moviepilot"]["ok"]:
-        await organize_failures(force=True)
+        await step("organize_failures", organize_failures(force=True))
 
     # 不是经 AutoList 提交的种子：识别出是哪部影片并缓存，片单影片才能对上它。
     if torrents and sources["moviepilot"]["ok"]:
@@ -283,19 +297,10 @@ async def _run() -> dict[str, Any]:
     arrived = 0
     removed = 0
 
-    async def step(name: str, work: Any, default: Any = None) -> Any:
-        """每一步各自兜底：某一步出错只记那一步，后面的步骤照常执行。"""
-        try:
-            return await work
-        except Exception as exc:
-            event_logger().warning("sync_step_failed", extra={"stage": name, "error": safe_error(exc)})
-            return default
-
     cleared = await step("clear_stale", asyncio.to_thread(clear_stale_candidates), 0)
     if cleared:
         event_logger().info("sync_stale_candidates_cleared", extra={"detail": f"{cleared} 部影片的候选超过 7 天没选定，已自动清除，回到缺片"})
-    with connect() as conn:
-        pending = [item for item in film_queries.playlist_items(conn, None) if item.get("library_state") != "in_library"]
+    pending: list[dict[str, Any]] = await step("load_pending", asyncio.to_thread(_pending_films), [])
     if sources["transmission"]["ok"]:
         removed = await step("remove_stalled", remove_replaced_stalled(pending, torrents), 0)
     projected = await step("project", project_films(pending), [])

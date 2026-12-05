@@ -5,8 +5,9 @@ import { ImportDialog } from "../components/ImportDialog";
 import { Poster } from "../components/Poster";
 import { SyncButton } from "../components/SyncButton";
 import { HomeSkeleton } from "../components/Skeleton";
-import { formatSize, percent, percentLabel } from "../format";
-import { useFitCount, useLoad, useShelfCardWidth, useToast } from "../hooks";
+import { ErrorNotice } from "../components/StateViews";
+import { formatSize, percent } from "../format";
+import { useLoad, useToast } from "../hooks";
 import { href, navigate } from "../router";
 import { STATUS_LABELS } from "../status";
 import type { ActiveTask, Film, FilmStatus, HomeData, LibraryOverview, SearchTaskStarted, Todo } from "../types";
@@ -32,6 +33,8 @@ const TASK_LABELS: Record<ActiveTask["kind"], string> = {
 };
 
 const BATCH_SIZE = 50;
+/** 每个海报架一排放几张；卡片宽度按这个数量在 CSS 里算（见 home.css 的 --shelf-min）。 */
+const SHELF_SIZE = 10;
 /** 待决定事项默认最多显示几条，其余折叠，避免挤掉下方海报。 */
 const TODO_VISIBLE = 3;
 
@@ -131,12 +134,10 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
       window.removeEventListener("focus", refresh);
     };
   }, []);
-  // 两排海报（接下来寻片、最近入馆）按窗口剩余高度定尺寸；任务、待办变化会改变海报架的位置。
-  // 版式固定为两排海报：有“接下来寻片”时各占一排，没有时“最近入馆”独占两排，铺满首屏。
   const hasNext = Boolean(data?.up_next.length);
   // 没有缺片要寻时，第二排给“今晚看什么”（已入馆、Emby 里还没看过的随机几部）。
   const tonight = useLoad<Film[]>(
-    (signal) => (data?.playlist_id == null ? Promise.resolve([]) : api<Film[]>(`/api/tonight?playlist_id=${data.playlist_id}&n=12`, { signal })),
+    (signal) => (data?.playlist_id == null ? Promise.resolve([]) : api<Film[]>(`/api/tonight?playlist_id=${data.playlist_id}&n=${SHELF_SIZE}`, { signal })),
     [data?.playlist_id],
   );
   const tonightFilms = hasNext ? [] : tonight.data ?? [];
@@ -149,18 +150,10 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
         : Promise.resolve(null),
     [homeReady, data?.playlist_id],
   );
-  const recentLines = hasNext || tonightFilms.length ? 1 : 2;
-  const shelfLines = [...(hasNext ? [1] : []), ...(tonightFilms.length ? [1] : []), ...(data?.recent.length ? [recentLines] : [])];
-  const shelves = useShelfCardWidth(shelfLines, [data?.tasks.length, data?.todos.length, todosExpanded, Boolean(data), Boolean(overview.data?.in_library)]);
   if (home.error && !data) {
     return (
       <main class="page">
-        <div class="notice notice-bad" role="alert">
-          首页数据读取失败：{home.error.message}
-          <button class="btn btn-small" type="button" onClick={() => void home.reload()}>
-            重试
-          </button>
-        </div>
+        <ErrorNotice message={`首页数据读取失败：${home.error.message}`} onRetry={() => void home.reload()} />
       </main>
     );
   }
@@ -315,12 +308,12 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
   return (
     <main class="page page-home">
       <h1 class="visually-hidden">藏馆</h1>
-      <div class={`home-grid${decisions.length ? "" : " is-solo"}`}>
-        <section class="card progress-card" aria-label="馆藏进度">
-          <div class="progress-head">
+      <div class={`home-top${decisions.length ? "" : " is-solo"}`}>
+        <section class="card hero" aria-label="馆藏进度">
+          <div class="hero-head">
             {data.playlists.length > 1 ? (
               <select
-                class="progress-playlist"
+                class="hero-playlist"
                 aria-label="片单"
                 value={String(playlistId)}
                 onChange={(event) => {
@@ -335,7 +328,7 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
                 ))}
               </select>
             ) : (
-              <span class="muted progress-playlist-name">{playlist?.name}</span>
+              <span class="hero-title">{playlist?.name}</span>
             )}
             <div class="actions">
               <a class="btn" href={href("/films", { playlist: playlistId })}>
@@ -357,28 +350,39 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
               ) : null}
             </div>
           </div>
-          <div class="scoreboard">
-            <div class="score score-main" data-status="in_library">
-              <span class="score-label">已入馆</span>
+          <div class="hero-body">
+            <div class="hero-main">
               <CountUp value={counts.in_library} />
+              <span class="score-label">已入馆</span>
               <span class="score-sub">{remaining > 0 ? `共 ${counts.all} 部 · 还差 ${remaining} 部` : `共 ${counts.all} 部 · 已全部入馆`}{playlist && playlist.watched_count > 0 ? ` · 已看 ${playlist.watched_count} 部` : ""}</span>
             </div>
-            {others.map((status) => (
-              <div key={status} class="score" data-status={status}>
-                <span class="score-label">{STATUS_LABELS[status]}</span>
-                <CountUp value={counts[status]} />
-                <span class="score-sub num">{percentLabel(counts[status], counts.all)}%</span>
-              </div>
-            ))}
+            <dl class="hero-stats">
+              {others.map((status) => (
+                <div key={status} data-status={status}>
+                  <dt>{STATUS_LABELS[status]}</dt>
+                  <dd class="num">{counts[status]}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <div
-            class="stack-bar"
-            role="img"
-            aria-label={segments.map((status) => `${STATUS_LABELS[status]} ${counts[status]} 部`).join("，")}
-          >
-            {segments.map((status) => (
-              <span key={status} data-status={status} style={{ width: `${percent(counts[status], counts.all)}%` }} />
-            ))}
+          <div class="meter">
+            <div
+              class="stack-bar"
+              role="img"
+              aria-label={segments.map((status) => `${STATUS_LABELS[status]} ${counts[status]} 部`).join("，")}
+            >
+              {segments.map((status) => (
+                <span key={status} data-status={status} style={{ width: `${percent(counts[status], counts.all)}%` }} />
+              ))}
+            </div>
+            <div class="meter-legend">
+              {segments.map((status) => (
+                <a key={status} href={href("/films", { playlist: playlistId, status })}>
+                  <i data-status={status} aria-hidden="true" />
+                  {STATUS_LABELS[status]} <span class="num">{counts[status]}</span>
+                </a>
+              ))}
+            </div>
           </div>
           {overview.data && overview.data.in_library > 0 ? <Structure overview={overview.data} playlistId={playlistId} /> : null}
         </section>
@@ -473,47 +477,35 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
         </section>
       ) : null}
 
-      <div ref={shelves.ref} class={`shelves${shelves.ready ? " is-ready" : ""}`}>
-      {data.up_next.length
-        ? (
-            <Shelf
-              cardWidth={shelves.width}
-              title="接下来寻片"
-              id="next-title"
-              films={data.up_next}
-              playlistId={playlistId}
-              ranked
-              link={{ label: `全部缺片 ${missingTodo?.count ?? data.up_next.length} 部`, href: href("/films", { playlist: playlistId, status: "missing" }) }}
-            />
-          )
-        : null}
-      {tonightFilms.length
-        ? (
-            <Shelf
-              cardWidth={shelves.width}
-              title="今晚看什么"
-              id="tonight-title"
-              films={tonightFilms}
-              playlistId={playlistId}
-              action={{ label: "换一批", onClick: () => void tonight.reload() }}
-              link={playlist && playlist.watched_count > 0 ? { label: `全部未看`, href: href("/films", { playlist: playlistId, status: "watch:unwatched" }) } : undefined}
-            />
-          )
-        : null}
-      {data.recent.length
-        ? (
-            <Shelf
-              cardWidth={shelves.width}
-              title="最近入馆"
-              id="shelf-title"
-              films={data.recent}
-              lines={recentLines}
-              playlistId={playlistId}
-              link={{ label: `查看全部 ${counts.in_library} 部`, href: href("/films", { playlist: playlistId, status: "in_library" }) }}
-            />
-          )
-        : null}
-      </div>
+      {data.up_next.length ? (
+        <Shelf
+          title="接下来寻片"
+          id="next-title"
+          films={data.up_next}
+          playlistId={playlistId}
+          ranked
+          link={{ label: `全部缺片 ${missingTodo?.count ?? data.up_next.length} 部`, href: href("/films", { playlist: playlistId, status: "missing" }) }}
+        />
+      ) : null}
+      {tonightFilms.length ? (
+        <Shelf
+          title="今晚看什么"
+          id="tonight-title"
+          films={tonightFilms}
+          playlistId={playlistId}
+          action={{ label: "换一批", onClick: () => void tonight.reload() }}
+          link={playlist && playlist.watched_count > 0 ? { label: `全部未看`, href: href("/films", { playlist: playlistId, status: "watch:unwatched" }) } : undefined}
+        />
+      ) : null}
+      {data.recent.length ? (
+        <Shelf
+          title="最近入馆"
+          id="shelf-title"
+          films={data.recent}
+          playlistId={playlistId}
+          link={{ label: `查看全部 ${counts.in_library} 部`, href: href("/films", { playlist: playlistId, status: "in_library" }) }}
+        />
+      ) : null}
       {importDialog}
     </main>
   );
@@ -522,45 +514,37 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
 const TIER_ORDER = ["2160", "1080", "720", "480", "unknown"] as const;
 const tierLabel = (tier: string): string => (tier === "unknown" ? "未知" : `${tier}p`);
 
-/** 馆藏结构：已入馆影片的画质分布色带，加重复版本与占用空间；点图例直达书目对应筛选。 */
+/** 馆藏结构：已入馆影片的画质分布、重复版本与占用空间，写成进度条下面的一行文字；点画质或重复版本直达书目对应筛选。 */
 function Structure({ overview, playlistId }: { overview: LibraryOverview; playlistId: number }) {
   const total = overview.in_library;
   const shown = TIER_ORDER.filter((tier) => (overview.tiers[tier] ?? 0) > 0);
   return (
-    <div class="structure" aria-label="馆藏结构">
-      <div
-        class="structure-bar"
-        role="img"
-        aria-label={shown.map((tier) => `${tierLabel(tier)} ${overview.tiers[tier]} 部`).join("，")}
-      >
-        {shown.map((tier) => (
-          <span key={tier} data-tier={tier} style={{ width: `${percent(overview.tiers[tier], total)}%` }} title={`${tierLabel(tier)} ${overview.tiers[tier]} 部`} />
-        ))}
-      </div>
-      <div class="structure-legend">
-        {shown.map((tier) => (
-          <a key={tier} href={href("/films", { playlist: playlistId, status: `tier:${tier}` })}>
-            <i data-tier={tier} aria-hidden="true" />
+    <p class="hero-meta" aria-label="馆藏结构">
+      画质{" "}
+      {shown.map((tier, index) => (
+        <span key={tier}>
+          {index ? " · " : ""}
+          <a href={href("/films", { playlist: playlistId, status: `tier:${tier}` })}>
             {tierLabel(tier)} <span class="num">{overview.tiers[tier]}</span>
           </a>
-        ))}
-        {overview.duplicates > 0 ? (
+        </span>
+      ))}
+      {overview.duplicates > 0 ? (
+        <span>
+          {" · "}
           <a href={href("/films", { playlist: playlistId, status: "issue:duplicate" })}>
             重复版本 <span class="num">{overview.duplicates}</span>
           </a>
-        ) : null}
-        {overview.sized > 0 ? (
-          <span class="muted" title={overview.sized < total ? `已记录 ${overview.sized} / ${total} 部的体积，刷新 Emby 状态后更完整` : undefined}>
-            占用 {formatSize(overview.total_size)}{overview.sized < total ? "+" : ""}
-          </span>
-        ) : null}
-      </div>
-    </div>
+        </span>
+      ) : null}
+      {overview.sized > 0 ? (
+        <span title={overview.sized < total ? `已记录 ${overview.sized} / ${total} 部的体积，刷新 Emby 状态后更完整` : undefined}>
+          {" · "}占用 {formatSize(overview.total_size)}{overview.sized < total ? "+" : ""}
+        </span>
+      ) : null}
+    </p>
   );
 }
-
-/** 海报间距，需与 styles/home.css 中 .shelf-row 的间距一致。 */
-const SHELF_GAP = 16;
 
 interface ShelfProps {
   title: string;
@@ -571,15 +555,11 @@ interface ShelfProps {
   /** 标题旁的小按钮（如“换一批”）。 */
   action?: { label: string; onClick: () => void };
   ranked?: boolean;
-  cardWidth: number;
-  /** 宽屏下显示几排海报。 */
-  lines?: number;
 }
 
-/** 首页海报架：宽屏按可用宽度排满指定的排数，窄屏横向滑动显示全部。 */
-function Shelf({ title, id, films, playlistId, link, action, ranked = false, cardWidth, lines = 1 }: ShelfProps) {
-  const { ref, count } = useFitCount(cardWidth, SHELF_GAP);
-  const shown = count === null ? films : films.slice(0, count * lines);
+/** 首页海报架：一排固定 SHELF_SIZE 张；卡片宽度由 CSS 按可用宽度与高度计算（见 home.css 的 --shelf-min），放不下时横向滑动。 */
+function Shelf({ title, id, films, playlistId, link, action, ranked = false }: ShelfProps) {
+  const shown = films.slice(0, SHELF_SIZE);
   return (
     <section class="shelf" aria-labelledby={id}>
       <div class="shelf-head">
@@ -591,11 +571,7 @@ function Shelf({ title, id, films, playlistId, link, action, ranked = false, car
           {link ? <a href={link.href}>{link.label}</a> : null}
         </span>
       </div>
-      <div
-        ref={ref}
-        class="shelf-row"
-        style={{ "--shelf-card": `${cardWidth}px`, ...(count === null ? {} : { gridTemplateColumns: `repeat(${count}, ${cardWidth}px)` }) }}
-      >
+      <div class="shelf-row">
         {shown.map((film) => (
           <a
             key={film.id}
@@ -614,9 +590,7 @@ function Shelf({ title, id, films, playlistId, link, action, ranked = false, car
             />
             <span class="shelf-rail" aria-hidden="true" />
             <span class="film-card-title" title={film.title}>{film.title}</span>
-            <span class="film-card-sub">
-              {film.year ?? "—"} · {film.original_title}
-            </span>
+            <span class="film-card-sub num">{film.year ?? "—"}</span>
           </a>
         ))}
       </div>

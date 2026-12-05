@@ -5,6 +5,10 @@
   margin-bottom: var(--space-4);
 }
 
+.pick-result {
+  margin-top: var(--space-5);
+}
+
 .pick-list {
   display: flex;
   flex-direction: column;
@@ -64,6 +68,20 @@
   line-height: 1.3;
 }
 
+.pick-rank {
+  font-size: var(--fs-xs);
+}
+
+.pick-film-sub {
+  font-size: var(--fs-s);
+}
+
+.pick-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .pick-body {
   display: flex;
   flex-direction: column;
@@ -71,29 +89,17 @@
   min-width: 0;
 }
 
-.page.has-tray {
-  padding-bottom: 160px;
-}
-
-/* 待入馆清单：浮在页面底部的一张卡片，左右与上面的影片卡片对齐，用与页面一致的配色。 */
+/* 待入馆清单：吸在页面底部的一张卡片，滚到它时停住；展开清单时在卡片里滚动。 */
 .tray {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 44;
-  pointer-events: none;
-}
-
-.tray-panel {
-  width: min(100% - 2 * var(--page-gutter), var(--content-max) - 2 * var(--page-gutter));
-  margin: 0 auto var(--space-4);
+  position: sticky;
+  bottom: var(--space-4);
+  z-index: 5;
+  margin-top: var(--space-5);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-l);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-pop);
-  pointer-events: auto;
 }
 
 .tray-bar {
@@ -122,6 +128,7 @@
   margin: 0;
   overflow-y: auto;
   padding: var(--space-2) var(--space-4) 0;
+  border-top: 1px solid var(--line);
   list-style: none;
 }
 
@@ -153,11 +160,7 @@
   }
 
   .tray {
-    bottom: calc(var(--tab-height) + env(safe-area-inset-bottom));
-  }
-
-  .page.has-tray {
-    padding-bottom: 160px;
+    bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + var(--space-2));
   }
 
   .tray-bar {

@@ -232,24 +232,23 @@
   }
 
   /* 待办出现或消失时，进度卡与待决定卡之间的列宽平滑变化。 */
-  .home-grid {
+  .home-top {
     transition: grid-template-columns var(--dur-3) var(--ease);
   }
 
   /* 卡片与列表：自上而下依次淡入（最多错开 12 项）。 */
-  .home-grid > *,
+  .home-top > *,
   .shelf,
   .tasks,
   .overview-card,
   .setting-card,
   .service-list,
   .site-table-card,
-  .download-list,
-  .card.empty {
+  .download-list {
     animation: var(--enter-anim) var(--dur-3) var(--ease) both;
   }
 
-  .home-grid > :nth-child(2),
+  .home-top > :nth-child(2),
   .shelf:nth-of-type(1) {
     animation-delay: 30ms;
   }

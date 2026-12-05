@@ -1,29 +1,40 @@
 /* 藏馆首页：馆藏进度、待办、进行中的任务与海报架。 */
 
-/* 宽屏下底部只留海报架的 24px 间距（与 hooks.ts 的 SHELF_BOTTOM_SPACE 一致），首屏恰好放下，不出现多余的滚动。 */
 .page-home {
   /* 竖向节奏：顶栏到进度卡、进度卡到海报架、海报架与海报架之间的距离一致（32px）。 */
   --home-gap: var(--space-7);
+  /* 海报架一排 10 张：卡片宽度取“可用宽度”与“可用高度”里较小的那个，纯 CSS 计算，不需要脚本量尺寸。 */
+  --shelf-fit: calc((100vw - 2 * var(--page-gutter) - 9 * var(--space-4)) / 10);
+  --shelf-min: clamp(116px, var(--shelf-fit), 156px);
   padding-top: var(--home-gap);
   padding-bottom: var(--space-6);
 }
 
-/* 顶部一行（进度卡与待办卡）的固定高度；数字字号按它缩放。 */
-.home-grid {
-  --home-top: 230px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--space-6);
-  align-items: stretch;
+@supports (height: 100dvh) {
+  .page-home {
+    --shelf-min: clamp(116px, min(var(--shelf-fit), calc((100dvh - 540px) / 3)), 156px);
+  }
 }
 
-/* 进度卡：纯数字记分牌，浅色底加一层很淡的点阵与右上角的暖色晕染。上面片单与操作，中间各状态的大数字（已入馆最大），底部一条细的分段进度条。 */
-.progress-card {
-  container-type: inline-size;
+/* 顶部一行：进度卡与待办卡并排，各自按内容高度，不互相拉伸。 */
+.home-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+/* 没有待办时进度卡占满整行，有待办时右侧才出现“需要你决定”。 */
+.home-top.is-solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 进度卡：上面是片单与操作，中间“已入馆”大数字加各状态小数字，下面一条带图例的分段进度条和一行画质信息。 */
+.hero {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
   background-color: var(--surface);
   background-image:
     radial-gradient(70% 140% at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
@@ -31,7 +42,7 @@
   background-size: auto, 18px 18px;
 }
 
-.progress-head {
+.hero-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -39,214 +50,19 @@
   gap: var(--space-2) var(--space-4);
 }
 
-.progress-head .actions {
+.hero-head .actions {
   gap: var(--space-4);
   margin: 0;
 }
 
-.progress-playlist-name {
+.hero-title {
   font-family: var(--font-heading);
   letter-spacing: var(--heading-tracking);
   font-size: var(--fs-l);
   font-weight: 700;
 }
 
-/* 数字平均分布在整行宽度里，数字在左、名称与说明叠在右边，高度只有一个数字那么高；中间的块垂直居中。 */
-.scoreboard {
-  display: flex;
-  align-items: center;
-  margin: auto 0;
-}
-
-.score {
-  display: grid;
-  flex: 1 1 0;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-3);
-  row-gap: 2px;
-  align-items: center;
-  min-width: 0;
-  padding: 0 var(--space-6);
-  border-left: 1px solid var(--line-strong);
-}
-
-.score-main {
-  flex: 2 1 0;
-}
-
-/* “共 N 部 · 还差 M 部”保持一行：宁可截断，也不拆成两行。 */
-.score-main .score-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.score:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
-.score-num {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  color: var(--ink);
-  font-size: calc(var(--home-top) * 0.26);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1;
-}
-
-/* 统计数字由 CSS 计数器显示（真实数字在读屏专用的子元素里），进场时的滚动见 motion.css。 */
-.count-up {
-  counter-reset: n var(--n);
-}
-
-.count-up::after {
-  content: counter(n);
-  content: counter(n) / "";
-}
-
-.score-main .score-num {
-  font-size: calc(var(--home-top) * 0.34);
-}
-
-.score-label {
-  grid-column: 2;
-  align-self: end;
-  color: var(--ink-2);
-  font-size: var(--fs-m);
-}
-
-.score-sub {
-  grid-column: 2;
-  align-self: start;
-  color: var(--muted);
-  font-size: var(--fs-s);
-}
-
-.stack-bar {
-  display: flex;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--wash);
-}
-
-.stack-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--bar-missing);
-}
-
-/* 各状态的颜色：数字用文字色，分段条用实色。 */
-.score[data-status="in_library"] .score-num { color: var(--st-in_library-fg); }
-.score[data-status="downloading"] .score-num,
-.score[data-status="searching"] .score-num { color: var(--st-downloading-fg); }
-.score[data-status="selected"] .score-num,
-.score[data-status="candidates"] .score-num { color: var(--st-candidates-fg); }
-.score[data-status="missing"] .score-num,
-.score[data-status="unchecked"] .score-num { color: var(--st-missing-fg); }
-.score[data-status="unrecognized"] .score-num { color: var(--st-unrecognized-fg); }
-
-.stack-bar > [data-status="in_library"] { background: var(--st-in_library-fg); }
-.stack-bar > [data-status="downloading"],
-.stack-bar > [data-status="searching"] { background: var(--st-downloading-fg); }
-.stack-bar > [data-status="selected"],
-.stack-bar > [data-status="candidates"] { background: var(--st-candidates-fg); }
-.stack-bar > [data-status="unrecognized"] { background: var(--st-unrecognized-fg); }
-
-/* 卡片不够宽时（有待办、窄窗口或手机）：数字块换行，每块里数字在上、名称与说明在下，字号收小。 */
-@container (max-width: 760px) {
-  .scoreboard {
-    flex-wrap: wrap;
-    gap: var(--space-4) 0;
-  }
-
-  .score,
-  .score-main {
-    flex: 1 1 30%;
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0 var(--space-4);
-  }
-
-  .score:first-child {
-    padding-left: 0;
-  }
-
-  .score-num,
-  .score-label,
-  .score-sub {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .score-num {
-    font-size: var(--fs-display);
-  }
-
-  .score-main .score-num {
-    font-size: var(--fs-hero);
-  }
-}
-
-/* 手机宽度的进度卡：片单名与三个按钮各占一行（按钮等宽），三块数字并排，整张卡压在一屏的三分之一以内。 */
-@container (max-width: 480px) {
-  .progress-head {
-    flex-flow: column nowrap;
-    align-items: stretch;
-    gap: var(--space-2);
-  }
-
-  .progress-head .actions {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    gap: var(--space-2);
-    width: 100%;
-  }
-
-  .progress-head .actions .btn {
-    min-height: var(--control-h-s);
-    padding: 0 var(--space-2);
-    font-size: var(--fs-s);
-  }
-
-  .progress-playlist {
-    font-size: var(--fs-body);
-  }
-
-  .scoreboard {
-    flex-wrap: nowrap;
-    gap: 0;
-  }
-
-  .score,
-  .score-main {
-    flex: 1 1 0;
-    padding: 0 var(--space-2) 0 var(--space-3);
-  }
-
-  .score:first-child {
-    padding-left: 0;
-  }
-
-  .score-num {
-    font-size: var(--fs-2xl);
-  }
-
-  .score-main .score-num {
-    font-size: var(--fs-display);
-  }
-
-  .score-label {
-    font-size: var(--fs-s);
-  }
-
-  .score-sub {
-    font-size: var(--fs-xs);
-  }
-}
-
-.progress-playlist {
+.hero-playlist {
   min-width: 0;
   max-width: 100%;
   min-height: var(--control-h);
@@ -267,30 +83,173 @@
   white-space: nowrap;
 }
 
-.progress-playlist:hover {
+.hero-playlist:hover {
   border-color: var(--line-strong);
   background-color: var(--surface);
 }
 
-.progress-hint {
+/* 已入馆：大数字，名称与说明跟在右侧；其余状态是名称在上、数字在下的小块。 */
+.hero-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4) var(--space-7);
+}
+
+.hero-main {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.score-num {
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.hero-main .score-num {
+  color: var(--st-in_library-fg);
+  font-size: var(--fs-hero);
+}
+
+/* 统计数字由 CSS 计数器显示（真实数字在读屏专用的子元素里），进场时的滚动见 motion.css。 */
+.count-up {
+  counter-reset: n var(--n);
+}
+
+.count-up::after {
+  content: counter(n);
+  content: counter(n) / "";
+}
+
+.hero-main .score-label {
+  color: var(--ink-2);
+  font-size: var(--fs-m);
+}
+
+.hero-main .score-sub {
+  color: var(--muted);
   font-size: var(--fs-s);
 }
 
-/* 版式固定：进度卡与待决定卡并排、等高，不随待办条数改变（事项最多显示 3 条，其余折叠）。 */
-/* 版式固定：顶部一行的高度恒定（有无待办都一样），海报区按剩余高度铺满。 */
-.home-grid {
-  min-height: var(--home-top);
+.hero-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
 }
 
-.home-grid > .card {
-  min-height: 0;
+.hero-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hero-stats dt {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.hero-stats dd {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.hero-stats [data-status="downloading"] dd,
+.hero-stats [data-status="searching"] dd { color: var(--st-downloading-fg); }
+
+.hero-stats [data-status="selected"] dd,
+.hero-stats [data-status="candidates"] dd { color: var(--st-candidates-fg); }
+
+.hero-stats [data-status="missing"] dd,
+.hero-stats [data-status="unchecked"] dd { color: var(--st-missing-fg); }
+
+.hero-stats [data-status="unrecognized"] dd { color: var(--st-unrecognized-fg); }
+
+/* 分段进度条与图例：图例可点，直达书目对应筛选。 */
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stack-bar {
+  display: flex;
+  height: 10px;
   overflow: hidden;
+  border-radius: 999px;
+  background: var(--wash);
 }
 
+.stack-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--bar-missing);
+}
 
-/* 没有待办时进度卡占满整行，有待办时右侧才出现“需要你决定”。 */
-.home-grid.is-solo {
-  grid-template-columns: minmax(0, 1fr);
+.meter-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+
+.meter-legend a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.meter-legend a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.meter-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-1);
+  border-radius: 2px;
+}
+
+/* 各状态的颜色：分段条与图例色块用实色。 */
+.stack-bar > [data-status="in_library"],
+.meter-legend [data-status="in_library"] { background: var(--st-in_library-fg); }
+
+.stack-bar > [data-status="downloading"],
+.stack-bar > [data-status="searching"],
+.meter-legend [data-status="downloading"],
+.meter-legend [data-status="searching"] { background: var(--st-downloading-fg); }
+
+.stack-bar > [data-status="selected"],
+.stack-bar > [data-status="candidates"],
+.meter-legend [data-status="selected"],
+.meter-legend [data-status="candidates"] { background: var(--st-candidates-fg); }
+
+.stack-bar > [data-status="unrecognized"],
+.meter-legend [data-status="unrecognized"] { background: var(--st-unrecognized-fg); }
+
+/* 画质分布、重复版本与占用：一行文字，不再另画一条色带。 */
+.hero-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+
+.hero-meta a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.hero-meta a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 
@@ -372,12 +331,7 @@
   background: var(--st-searching-fg);
 }
 
-/* 间距与 hooks.ts 的 useShelfCardWidth 一致：卡片与海报架之间、海报架与海报架之间 32px（--home-gap）。 */
-/* 第一次量好海报宽度之前不显示，避免先出现偏大的海报再缩小。 */
-.shelves:not(.is-ready) {
-  visibility: hidden;
-}
-
+/* 海报架：一排 10 张，卡片宽度按可用宽度与高度在 CSS 里算（见 .page-home 的 --shelf-min），放不下时横向滑动。 */
 .shelf {
   margin-top: var(--home-gap);
 }
@@ -387,19 +341,27 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-4);
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-3);
 }
 
-/* 海报架的片名只占一行，标题高度固定，海报尺寸才能按窗口高度算准。 */
+/* 海报架的片名只占一行，各张卡片高度一致。 */
 .shelf-row .film-card-title {
   -webkit-line-clamp: 1;
 }
 
 .shelf-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  justify-content: space-between;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--shelf-min), 1fr);
   gap: var(--space-4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.shelf-row > * {
+  scroll-snap-align: start;
 }
 
 .task-tail {
@@ -415,44 +377,29 @@
     padding-bottom: 64px;
   }
 
-  .home-grid {
-    --home-top: 150px;
-  }
-
-  .home-grid {
+  .home-top {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .home-grid {
-    height: auto;
-  }
-
-  /* 窄屏下海报架保持一行，横向滑动，避免 8 张大海报占满两屏。 */
+  /* 窄屏下海报架贴到屏幕边缘横向滑动。 */
   .shelf-row {
-    grid-template-columns: none;
-    grid-auto-columns: var(--shelf-card, clamp(112px, 22vw, 150px));
-    grid-auto-flow: column;
     margin: 0 calc(-1 * var(--page-gutter));
     padding: 0 var(--page-gutter) var(--space-2);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
     scroll-padding: 0 var(--page-gutter);
-    scroll-snap-type: x proximity;
-    scrollbar-width: thin;
-  }
-
-  .shelf-row > * {
-    scroll-snap-align: start;
   }
 }
 
 @media (max-width: 900px) {
-  .progress-card {
+  .hero {
     padding: var(--space-4);
   }
 
-  .progress-playlist {
+  .hero-playlist {
     flex: 1 1 100%;
+  }
+
+  .hero-main .score-num {
+    font-size: var(--fs-display);
   }
 
   .task {
@@ -462,13 +409,6 @@
 
   .task-tail {
     justify-content: flex-start;
-  }
-}
-
-/* 手机上首屏放不下两排，海报保持可辨认的尺寸，向下滚动查看第二排。 */
-@media (max-width: 600px) {
-  .shelf-row {
-    grid-auto-columns: clamp(112px, 30vw, 150px);
   }
 }
 
@@ -566,56 +506,4 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-}
-
-/* 馆藏结构：画质分布色带与图例（跟在进度条下面）。 */
-.structure {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.structure-bar {
-  display: flex;
-  height: 8px;
-  overflow: hidden;
-  border-radius: var(--radius-s);
-  background: var(--line);
-}
-
-.structure-bar > span,
-.structure-legend i {
-  background: var(--tier-color, var(--line-strong));
-}
-
-.structure [data-tier="2160"] { --tier-color: var(--st-in_library-fg); }
-.structure [data-tier="1080"] { --tier-color: color-mix(in srgb, var(--st-in_library-fg) 55%, var(--paper)); }
-.structure [data-tier="720"] { --tier-color: var(--st-candidates-fg); }
-.structure [data-tier="480"] { --tier-color: var(--issue-fg); }
-.structure [data-tier="unknown"] { --tier-color: var(--line-strong); }
-
-.structure-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--fs-s);
-}
-
-.structure-legend a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.structure-legend a:hover {
-  color: var(--accent);
-  text-decoration: underline;
-}
-
-.structure-legend i {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: var(--space-1);
-  border-radius: 2px;
 }

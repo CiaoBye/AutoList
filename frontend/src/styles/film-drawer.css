@@ -167,11 +167,17 @@
   background: var(--surface);
 }
 
+/* 推荐的候选：左侧一道强调色线。 */
+.candidate.is-best {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 /* 已选定的候选：淡淡的强调色底与左侧一道细线，不抢标题的风头。 */
 .candidate.is-selected {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
   background: color-mix(in srgb, var(--accent) 4%, var(--surface));
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .candidate-main {
@@ -256,23 +262,34 @@ a.candidate-site-name:hover {
   font-size: var(--fs-xs);
 }
 
-.candidate-site {
-  color: var(--ink);
-  font-size: var(--fs-s);
+/* 候选的关键信息：站点、分辨率、编码、体积、做种、免费，做成一排小标签。 */
+.candidate-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  background: var(--wash);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tag-best {
+  background: var(--accent);
+  color: var(--accent-ink);
   font-weight: 700;
 }
 
-.candidate-fact {
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-  font-weight: 700;
-}
-
-.candidate-date {
-  color: var(--ink-2);
-}
-
-.candidate-free {
+.tag-free {
+  background: var(--st-in_library-bg);
   color: var(--st-in_library-fg);
   font-weight: 700;
 }

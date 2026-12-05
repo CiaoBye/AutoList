@@ -4,6 +4,8 @@ import { CandidateRow } from "../components/CandidateRow";
 import { CandidateTools } from "../components/CandidateTools";
 import { ExcludedPanel } from "../components/ExcludedPanel";
 import { Poster } from "../components/Poster";
+import { CardsSkeleton } from "../components/Skeleton";
+import { EmptyState, ErrorNotice } from "../components/StateViews";
 import { IssueBadges, StatusBadge } from "../components/StatusBadge";
 import { formatSize, rankDigits } from "../format";
 import { useLoad, useToast } from "../hooks";
@@ -94,12 +96,12 @@ function PickGroup({ film, busy, onToggle, onSearch, onRelease, onClear, onDismi
           <Poster id={film.id} title={film.title} url={film.poster_url} />
         </span>
         <span class="pick-film-text">
-          <span class={`mono muted${film.rank_no ? " rank-no" : ""}`} style={{ fontSize: "12px" }}>{film.rank_no ? rankDigits(film.rank_no) : "—"}</span>
+          <span class={`mono muted pick-rank${film.rank_no ? " rank-no" : ""}`}>{film.rank_no ? rankDigits(film.rank_no) : "—"}</span>
           <strong id={`pick-${film.id}`} class="serif">{film.title}</strong>
-          <span class="muted" style={{ fontSize: "13px" }}>
+          <span class="muted pick-film-sub">
             {film.original_title} · {film.year ?? "—"}
           </span>
-          <span style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <span class="pick-badges">
             {/* 下载停滞本身就是“下载中”的一种，只显示停滞这一个标签。 */}
             {film.status === "candidates" || film.status === "selected" || film.bucket === "stalled" ? null : <StatusBadge status={film.status} />}
             <IssueBadges issues={film.issues.filter((issue) => issue !== "context_expired" && issue !== "upgrade_ready")} />
@@ -284,7 +286,7 @@ export function Pick({ route }: { route: Route }) {
   const submittable = items.filter((item) => item.context_available && item.library_state !== "in_library" && !item.downloading).length;
 
   return (
-    <main class={`page${items.length ? " has-tray" : ""}`}>
+    <main class="page page-reading">
       <div class="page-head">
         <h1>遴选</h1>
         <span class="grow" />
@@ -308,7 +310,8 @@ export function Pick({ route }: { route: Route }) {
 
       {data ? (
         <div class="chips" role="group" aria-label="按挑选状态筛选">
-          {BUCKETS.filter((bucket) => bucket !== "upgrade" || data.counts.upgrade > 0).map((bucket) => (
+          {/* 没有影片的分组不显示（正在用的那个保留，方便取消）。 */}
+          {BUCKETS.filter((bucket) => bucket === "all" || bucket === status || data.counts[bucket] > 0).map((bucket) => (
             <a
               key={bucket}
               class={`chip${bucket === "no_eligible" ? " chip-issue" : ""}`}
@@ -355,23 +358,18 @@ export function Pick({ route }: { route: Route }) {
         </div>
       ) : null}
 
-      {picks.error && !data ? (
-        <div class="notice notice-bad" role="alert">
-          遴选读取失败：{picks.error.message}
-          <button class="btn btn-small" type="button" onClick={() => void picks.reload()}>
-            重试
-          </button>
-        </div>
-      ) : null}
-      {!data && !picks.error ? <p class="muted">正在读取遴选……</p> : null}
+      {picks.error && !data ? <ErrorNotice message={`遴选读取失败：${picks.error.message}`} onRetry={() => void picks.reload()} /> : null}
+      {!data && !picks.error ? <CardsSkeleton cards={3} /> : null}
 
       {data && !data.items.length && !data.searching ? (
-        <div class="card empty">
-          <strong>{status === "all" ? "遴选暂无待选资源" : `没有“${BUCKET_LABELS[status]}”的影片`}</strong>
-          <a class="btn btn-primary" href={href("/")}>
-            回到藏馆寻片
+        <EmptyState
+          title={status === "all" ? "遴选暂无待选资源" : `没有“${BUCKET_LABELS[status]}”的影片`}
+          description={status === "all" ? "缺片寻完片后，候选会出现在这里，由你挑选。" : "换个分组，或回到全部。"}
+        >
+          <a class="btn btn-primary" href={status === "all" ? href("/") : href("/pick")}>
+            {status === "all" ? "回到藏馆寻片" : "查看全部"}
           </a>
-        </div>
+        </EmptyState>
       ) : null}
 
       <div class="pick-list">
@@ -381,7 +379,7 @@ export function Pick({ route }: { route: Route }) {
       </div>
 
       {result ? (
-        <div class="notice" role="status" style={{ marginTop: "20px" }}>
+        <div class="notice pick-result" role="status">
           提交结果：{result}
           <a class="btn btn-small" href={href("/timeline")}>
             查看馆志

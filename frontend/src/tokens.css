@@ -523,7 +523,8 @@
   --nav-height: 72px;
   --tab-height: 64px;
   --page-gutter: clamp(16px, 4vw, 64px);
-  /* 海报墙、首页等浏览型页面用宽版；时间线、设置等阅读型页面限制行宽。 */
+  /* 海报墙、首页等浏览型页面用宽版；遴选、在途、馆务等阅读型页面限制行宽；馆志更窄。 */
   --content-max: 1920px;
   --reading-max: 1200px;
+  --narrow-max: 1000px;
 }

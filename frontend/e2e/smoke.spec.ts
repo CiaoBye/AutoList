@@ -5,7 +5,7 @@ const ROUTES = [
   "#/settings", "#/settings/services", "#/settings/sync", "#/settings/sites",
   "#/settings/playlists", "#/settings/rules", "#/settings/appearance", "#/settings/backups", "#/settings/logs",
 ];
-const WIDTHS = [1440, 768, 375];
+const WIDTHS = [1440, 1024, 768, 375];
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import { Poster } from "../components/Poster";
+import { ListSkeleton } from "../components/Skeleton";
+import { EmptyState, ErrorNotice } from "../components/StateViews";
 import { formatEta, formatRate, formatSize, formatTime } from "../format";
 import { SyncButton } from "../components/SyncButton";
 import { useLoad } from "../hooks";
@@ -61,6 +63,8 @@ const matches = (item: DownloadItem, filter: Filter, kind: Kind, query: string):
 function DownloadRow({ item }: { item: DownloadItem }) {
   const state = STATE_LABELS[item.state];
   const moving = item.state === "downloading";
+  // 做种与已完成的种子不画进度条：它们已经下完，条只会占满整行。
+  const showBar = item.state !== "seeding" && item.state !== "completed";
   const facts = [
     `${item.percent}%`,
     item.size ? `${formatSize(item.downloaded)} / ${formatSize(item.size)}` : null,
@@ -104,12 +108,15 @@ function DownloadRow({ item }: { item: DownloadItem }) {
               {item.media_type === "tv" ? <span class="download-tag">剧集</span> : null}
             </span>
           )}
+          {/* 状态紧跟片名，不用横跨整行去找。 */}
           <span class={`download-state ${state.className}`}>{state.label}</span>
         </div>
         {item.film_title ? <span class="download-name mono muted">{item.name}</span> : null}
-        <span class="transfer-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.percent} aria-label="下载进度">
-          <span style={{ width: `${Math.min(100, Math.max(0, item.percent))}%` }} />
-        </span>
+        {showBar ? (
+          <span class="transfer-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.percent} aria-label="下载进度">
+            <span style={{ width: `${Math.min(100, Math.max(0, item.percent))}%` }} />
+          </span>
+        ) : null}
         <span class="download-facts">
           {item.site ? <span class="download-site">{item.site}</span> : null}
           <span class="mono">{facts.join(" · ")}</span>
@@ -174,7 +181,7 @@ export function Downloads({ route }: { route: Route }) {
   };
 
   return (
-    <main class="page">
+    <main class="page page-reading">
       <div class="page-head">
         <h1>在途</h1>
         <span class="grow" />
@@ -195,32 +202,17 @@ export function Downloads({ route }: { route: Route }) {
         ) : null}
       </div>
 
-      {page.error && !data ? (
-        <div class="notice notice-bad" role="alert">
-          下载状态读取失败：{page.error.message}
-          <button class="btn btn-small" type="button" onClick={() => void page.reload()}>
-            重试
-          </button>
-        </div>
-      ) : null}
-      {!data && !page.error ? <p class="muted">正在读取 Transmission……</p> : null}
+      {page.error && !data ? <ErrorNotice message={`下载状态读取失败：${page.error.message}`} onRetry={() => void page.reload()} /> : null}
+      {!data && !page.error ? <ListSkeleton rows={6} /> : null}
 
       {data && !data.configured ? (
-        <div class="card empty">
-          <strong>还没有配置 Transmission</strong>
+        <EmptyState title="还没有配置 Transmission" description="配置后，这里会显示 Transmission 里全部种子的实时状态。">
           <a class="btn btn-primary" href={href("/settings/services")}>
             去服务连接
           </a>
-        </div>
+        </EmptyState>
       ) : null}
-      {data?.error && data.configured ? (
-        <div class="notice notice-bad" role="alert">
-          {data.error}
-          <button class="btn btn-small" type="button" onClick={() => void page.reload()}>
-            重试
-          </button>
-        </div>
-      ) : null}
+      {data?.error && data.configured ? <ErrorNotice message={data.error} onRetry={() => void page.reload()} /> : null}
 
       {data?.summary ? (
         <section class="card download-summary" aria-label="下载概况">
@@ -237,7 +229,8 @@ export function Downloads({ route }: { route: Route }) {
       {data?.summary ? (
         <div class="download-toolbar">
           <div class="chips" role="group" aria-label="按下载状态筛选">
-            {FILTERS.map((entry) => (
+            {/* 没有种子的状态不显示（正在用的那个保留，方便取消）。 */}
+            {FILTERS.filter((entry) => entry.id === "all" || entry.id === filter || countFor(entry) > 0).map((entry) => (
               <a
                 key={entry.id}
                 class={`chip${(entry.id === "stalled" || entry.id === "error") && countFor(entry) ? " chip-issue" : ""}${entry.id === "tracker" && countFor(entry) ? " chip-upgrade" : ""}`}
@@ -276,9 +269,10 @@ export function Downloads({ route }: { route: Route }) {
       ) : null}
 
       {data?.summary && !filtered.length ? (
-        <div class="card empty">
-          <strong>{items.length ? (kindItems.length ? "没有符合条件的下载" : kind === "tv" ? "没有剧集下载" : "没有影片下载") : "Transmission 里还没有种子"}</strong>
-        </div>
+        <EmptyState
+          title={items.length ? (kindItems.length ? "没有符合条件的下载" : kind === "tv" ? "没有剧集下载" : "没有影片下载") : "Transmission 里还没有种子"}
+          description={items.length ? "换个筛选条件，或清空搜索词。" : "在 MoviePilot 提交下载后，这里会显示进度。"}
+        />
       ) : null}
 
       {visible.length ? (

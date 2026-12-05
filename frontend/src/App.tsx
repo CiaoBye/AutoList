@@ -35,55 +35,43 @@ const PAGE_TITLES: Record<RouteName, string> = {
   not_found: "页面不存在",
 };
 
-function SearchIndicator() {
-  // 顶栏只读取轻量的任务列表：有进行中的寻片时每 5 秒刷新，否则 30 秒。
+/** 顶栏唯一的状态指示：平时只是一个圆点（服务正常、寻片空闲），有寻片在跑或服务异常时才展开文字。 */
+function StatusIndicator() {
+  // 只读取轻量的任务列表：有进行中的寻片时每 5 秒刷新，否则 30 秒；服务连接每分钟检测一次。
   const tasks = useLoad<SearchTask[]>(
     (signal) => api<SearchTask[]>("/api/search-tasks?limit=10", { signal }),
     [],
     (data) => (data?.some((task) => task.status === "running" || task.status === "queued") ? 5000 : 30000),
   );
-  const active = (tasks.data || []).filter((task) => task.status === "running" || task.status === "queued");
-  if (!active.length) {
-    return (
-      <a class="nav-status hide-mobile" href={href("/timeline")} title="查看馆志">
-        <span class="dot" aria-hidden="true" />
-        寻片空闲
-      </a>
-    );
-  }
-  const total = active.reduce((sum, task) => sum + (task.total || 0), 0);
-  const completed = active.reduce((sum, task) => sum + (task.completed || 0), 0);
-  return (
-    <a class="nav-status is-busy" href={href("/timeline", { task: active[0].id })} role="status" title="查看寻片进度">
-      <span class="dot" aria-hidden="true" />
-      寻片中 <span class="num">{completed} / {total}</span>
-    </a>
-  );
-}
-
-function ServiceStatus() {
   const status = useLoad<ConnectionStatus>(
     (signal) => api<ConnectionStatus>("/api/connection", { signal, timeoutMs: 20000 }),
     [],
     () => 60000,
   );
+  const active = (tasks.data || []).filter((task) => task.status === "running" || task.status === "queued");
   const providers = Object.entries(status.data?.providers || {});
-  const online = providers.filter(([, value]) => value.ok).length;
   const failing = providers.filter(([, value]) => value.configured !== false && !value.ok).length;
-  const allOnline = providers.length > 0 && online === providers.length;
-  const label = !status.data ? "服务检测中" : allOnline ? "服务正常" : failing ? `${failing} 项服务异常` : `${online} / ${providers.length} 服务在线`;
+  const total = active.reduce((sum, task) => sum + (task.total || 0), 0);
+  const completed = active.reduce((sum, task) => sum + (task.completed || 0), 0);
   const detail = providers
     .map(([name, value]) => `${name} ${value.ok ? "正常" : value.configured === false ? "未配置" : "异常"}`)
     .join("，");
+  const searching = active.length > 0;
+  const label = searching ? `寻片中 ${completed} / ${total}` : failing ? `${failing} 项服务异常` : status.data ? "服务正常" : "服务检测中";
+  const tone = searching ? "is-busy" : failing ? "is-bad" : status.data ? "is-ok is-quiet" : "is-quiet";
+  const title = searching
+    ? `寻片进行中${detail ? `（${detail}）` : ""}，查看寻片进度`
+    : `${label}${detail ? `：${detail}` : ""}，打开往来`;
   return (
     <a
-      class={`nav-status ${!status.data ? "" : failing ? "is-bad" : allOnline ? "is-ok" : ""}`}
-      href={href("/settings/services")}
-      title={detail || undefined}
-      aria-label={`服务状态：${label}${detail ? `，${detail}` : ""}，打开往来`}
+      class={`nav-status ${tone}`}
+      href={searching ? href("/timeline", { task: active[0].id }) : href("/settings/services")}
+      role="status"
+      title={title}
+      aria-label={title}
     >
       <span class="dot" aria-hidden="true" />
-      {label}
+      <span class="nav-status-text">{label}</span>
     </a>
   );
 }
@@ -241,10 +229,7 @@ export function App() {
                 <path d="M15 15l5 5" />
               </svg>
             </button>
-            <SearchIndicator />
-            <span class="hide-mobile">
-              <ServiceStatus />
-            </span>
+            <StatusIndicator />
             <ThemeMenu theme={theme} onChange={changeTheme} />
             <a class="nav-btn hide-mobile" href={href("/settings")} aria-current={route.name === "settings" ? "page" : undefined}>
               馆务

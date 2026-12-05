@@ -14,11 +14,41 @@ export function PosterSkeletons({ count, className = "film-wall" }: { count: num
   );
 }
 
+/** 列表的骨架：一行行细条（遴选、在途、馆志）。 */
+export function ListSkeleton({ rows = 6, lines = 2 }: { rows?: number; lines?: number }) {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} class="skeleton-row">
+          {Array.from({ length: lines }, (_, line) => (
+            <span key={line} class={`skeleton skeleton-line${line ? " is-short" : ""}`} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 卡片的骨架：每张卡片几行细条（遴选、馆务概览）。 */
+export function CardsSkeleton({ cards = 3 }: { cards?: number }) {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: cards }, (_, index) => (
+        <div key={index} class="card skeleton-card-body">
+          <span class="skeleton skeleton-line is-title" />
+          <span class="skeleton skeleton-line" />
+          <span class="skeleton skeleton-line is-short" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function HomeSkeleton() {
   return (
     <div aria-hidden="true">
-      <div class="home-grid">
-        <div class="card progress-card">
+      <div class="home-top">
+        <div class="card hero">
           <span class="skeleton skeleton-line is-short" />
           <span class="skeleton skeleton-figure" />
           <span class="skeleton skeleton-bar" />
@@ -29,7 +59,11 @@ export function HomeSkeleton() {
       </div>
       <section class="shelf">
         <span class="skeleton skeleton-line is-title" />
-        <PosterSkeletons count={16} className="shelf-row" />
+        <PosterSkeletons count={10} className="shelf-row" />
+      </section>
+      <section class="shelf">
+        <span class="skeleton skeleton-line is-title" />
+        <PosterSkeletons count={10} className="shelf-row" />
       </section>
     </div>
   );

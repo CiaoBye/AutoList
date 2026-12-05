@@ -193,6 +193,17 @@
   font-size: var(--fs-xs);
 }
 
+/* 平时只留一个圆点（文字留给读屏与悬停提示），有寻片在跑或服务异常时才展开。 */
+.nav-status.is-quiet {
+  justify-content: center;
+  width: var(--control-h);
+  padding: 0;
+}
+
+.nav-status.is-quiet .nav-status-text {
+  display: none;
+}
+
 .nav-status.is-busy { color: var(--nav-busy); border-color: currentColor; }
 
 .nav-status.is-bad { color: var(--nav-bad); border-color: currentColor; }

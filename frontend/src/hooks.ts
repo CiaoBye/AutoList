@@ -1,5 +1,5 @@
 import { createContext } from "preact";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
 import { ApiError } from "./api";
 
 export interface Loadable<T> {
@@ -122,87 +122,3 @@ export interface Toaster {
 export const ToastContext = createContext<Toaster>({ show: () => undefined });
 
 export const useToast = (): Toaster => useContext(ToastContext);
-
-/**
- * 一行能放下几张固定最小宽度的卡片：按容器宽度实时计算。
- * 窄屏（≤900px，即手机底部标签栏出现时）下海报架改为横向滑动，返回 null 表示全部渲染。
- */
-export function useFitCount(minWidth: number, gap: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState<number | null>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const narrow = window.matchMedia("(max-width: 900px)");
-    const measure = () => {
-      setCount(narrow.matches ? null : Math.max(1, Math.floor((element.clientWidth + gap) / (minWidth + gap))));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    narrow.addEventListener("change", measure);
-    return () => {
-      observer.disconnect();
-      narrow.removeEventListener("change", measure);
-    };
-  }, [minWidth, gap]);
-  return { ref, count };
-}
-
-
-/** 首页海报架的卡片宽度：按窗口剩余高度平分给各排海报（``lines`` 是每个海报架的排数），让各分辨率下都能一屏看全（最小 MIN、最大 MAX）。 */
-export function useShelfCardWidth(lines: number[], deps: unknown[]) {
-  const rows = lines.reduce((sum, value) => sum + value, 0);
-  const shelfCount = lines.length;
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(SHELF_CARD_MAX);
-  // 第一次按真实布局量过尺寸之前先不显示海报架，避免先画出一组偏大的海报再缩小的闪动。
-  const [ready, setReady] = useState(false);
-  useLayoutEffect(() => {
-    const measure = (): boolean => {
-      const element = ref.current;
-      if (rows < 1) return true;
-      if (!element) return false;
-      const top = element.getBoundingClientRect().top + window.scrollY;
-      // 窄屏底部固定的标签栏会挡住海报，按它的上沿计算可用高度。
-      const tabbar = document.querySelector<HTMLElement>(".tabbar");
-      const tabbarHeight = tabbar && getComputedStyle(tabbar).position === "fixed" ? tabbar.getBoundingClientRect().height : 0;
-      const available = window.innerHeight - tabbarHeight - top - SHELF_BOTTOM_SPACE - (shelfCount - 1) * SHELF_ROW_SPACE;
-      // 每个海报架除海报以外的高度（标题行、片名、排间距）按实际渲染测量，尚未渲染时用估计值。
-      const overhead = lines.map((count, index) => {
-        const shelf = element.children[index] as HTMLElement | undefined;
-        const poster = shelf?.querySelector<HTMLElement>(".shelf-row img, .shelf-row .poster");
-        if (!shelf || !poster) return SHELF_HEAD_HEIGHT + count * SHELF_CAPTION_HEIGHT + (count - 1) * SHELF_GAP;
-        return shelf.getBoundingClientRect().height - count * poster.getBoundingClientRect().height;
-      }).reduce((sum, value) => sum + value, 0);
-      const posterHeight = (available - overhead) / rows;
-      setWidth(Math.round(Math.min(SHELF_CARD_MAX, Math.max(SHELF_CARD_MIN, posterHeight / 1.5))));
-      return true;
-    };
-    // 先按当前布局算一次；窗口变化后等下一帧布局稳定再算，避免读到变化前的尺寸。
-    let frame = 0;
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (measure()) setReady(true);
-      });
-    };
-    if (measure()) setReady(true);
-    schedule();
-    window.addEventListener("resize", schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [lines.join(","), ...deps]);
-  return { ref, width, ready };
-}
-
-// 尚未渲染海报时的估计值：每排的标题行、海报下的片名、排与排之间、页面底部留白。
-const SHELF_HEAD_HEIGHT = 40;
-const SHELF_CAPTION_HEIGHT = 70;
-const SHELF_ROW_SPACE = 32;
-const SHELF_GAP = 16;
-const SHELF_BOTTOM_SPACE = 24;
-const SHELF_CARD_MIN = 72;
-const SHELF_CARD_MAX = 260;

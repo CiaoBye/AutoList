@@ -41,19 +41,23 @@ export function ReleaseTitle({ title, url, className }: { title: string; url: st
   );
 }
 
-/** 站点、体积、做种与发布日期：挑选时最常看的几项，比规则说明更醒目。 */
-export function ReleaseFacts({ siteName, size, seeders, publishDate }: {
+/** 站点、分辨率、编码、体积、做种与发布日期：挑选时最常看的几项，做成一排小标签。 */
+export function ReleaseFacts({ siteName, resolution, codec, size, seeders, publishDate }: {
   siteName: string | null;
+  resolution?: string | null;
+  codec?: string | null;
   size: number | null;
   seeders: number | null;
   publishDate: string | null;
 }) {
   return (
     <>
-      <span class="candidate-site">{siteName || "未知站点"}</span>
-      <span class="candidate-fact mono">{formatSize(size)}</span>
-      <span class="candidate-fact mono">{seeders ?? 0} 做种</span>
-      {publishDate ? <span class="candidate-date mono" title="站点发布日期">{publishDate}</span> : null}
+      <span class="tag">{siteName || "未知站点"}</span>
+      {resolution ? <span class="tag">{resolution}</span> : null}
+      {codec ? <span class="tag">{codec}</span> : null}
+      <span class="tag">{formatSize(size)}</span>
+      <span class="tag">{seeders ?? 0} 做种</span>
+      {publishDate ? <span class="tag" title="站点发布日期">{publishDate}</span> : null}
     </>
   );
 }
@@ -62,6 +66,7 @@ export function ReleaseFacts({ siteName, size, seeders, publishDate }: {
 export function CandidateRow({ candidate, onToggle, busy }: { candidate: Candidate; onToggle: (id: string) => void; busy: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const selected = Boolean(candidate.in_selection);
+  const best = candidate.recommendation === "preferred";
   const label = RECOMMENDATION_LABELS[candidate.recommendation] || "候选";
   const primary = candidate.site_options.find((option) => option.id === candidate.id);
   const others = candidate.site_options.filter((option) => option.id !== candidate.id);
@@ -70,16 +75,16 @@ export function CandidateRow({ candidate, onToggle, busy }: { candidate: Candida
   const toggleId = selected ? (primary?.in_selection ? candidate.id : selectedOther?.id ?? candidate.id) : candidate.id;
   const panelId = `sites-${candidate.id}`;
   return (
-    <div class={`candidate${expanded ? " is-expanded" : ""}${selected ? " is-selected" : ""}`}>
+    <div class={`candidate${expanded ? " is-expanded" : ""}${selected ? " is-selected" : ""}${best ? " is-best" : ""}`}>
       <div class="candidate-main">
         <span class="candidate-head">
-          {candidate.recommendation === "preferred" ? null : <span class="badge st-missing">{label}</span>}
-          {candidate.is_free ? <span class="badge st-in_library" title={candidate.free_until ? `免费至 ${candidate.free_until}` : undefined}>免费{candidate.free_until ? ` · 至 ${shortUntil(candidate.free_until)}` : ""}</span> : null}
+          <span class={best ? "tag tag-best" : "tag"}>{label}</span>
           <ReleaseTitle className="candidate-name" title={candidate.title} url={candidate.detail_url} />
         </span>
-        <span class="candidate-meta">
-          <ReleaseFacts siteName={candidate.site_name} size={candidate.size} seeders={candidate.seeders} publishDate={candidate.publish_date} />
-          {candidate.recommendation_reason ? <span>{candidate.recommendation_reason}</span> : null}
+        <span class="candidate-facts">
+          <ReleaseFacts siteName={candidate.site_name} resolution={candidate.resolution} codec={candidate.codec} size={candidate.size} seeders={candidate.seeders} publishDate={candidate.publish_date} />
+          {candidate.is_free ? <span class="tag tag-free" title={candidate.free_until ? `免费至 ${candidate.free_until}` : undefined}>免费{candidate.free_until ? ` · 至 ${shortUntil(candidate.free_until)}` : ""}</span> : null}
+          {candidate.recommendation_reason ? <span class="candidate-reason">{candidate.recommendation_reason}</span> : null}
           {others.length ? (
             <button
               class="candidate-more"
@@ -101,9 +106,9 @@ export function CandidateRow({ candidate, onToggle, busy }: { candidate: Candida
             <li key={option.id}>
               <span class="candidate-site-text">
                 <ReleaseTitle className="candidate-site-name" title={option.title} url={option.detail_url} />
-                <span class="candidate-meta">
+                <span class="candidate-facts">
                   <ReleaseFacts siteName={option.site_name} size={option.size} seeders={option.seeders} publishDate={option.publish_date} />
-                  {option.is_free ? <span class="candidate-free">免费{option.free_until ? ` · 至 ${shortUntil(option.free_until)}` : ""}</span> : null}
+                  {option.is_free ? <span class="tag tag-free">免费{option.free_until ? ` · 至 ${shortUntil(option.free_until)}` : ""}</span> : null}
                 </span>
               </span>
               <ToggleButton

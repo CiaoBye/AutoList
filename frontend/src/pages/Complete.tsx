@@ -1,6 +1,8 @@
 import { useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import { confirmDialog } from "../components/ConfirmDialog";
+import { ListSkeleton } from "../components/Skeleton";
+import { EmptyState, ErrorNotice } from "../components/StateViews";
 import { useLoad, useToast } from "../hooks";
 import { href, type Route } from "../router";
 import type { CompletionAdded, CompletionCollections, CompletionPart, DirectorFilmography, DirectorMatch } from "../types";
@@ -91,14 +93,14 @@ function Collections() {
   );
   const { busy, add, ignore } = useCompletionActions(page.reload);
   const data = page.data;
-  if (!data) return <p class="muted">{page.error ? `读取失败：${page.error.message}` : "读取中…"}</p>;
+  if (!data) return page.error ? <ErrorNotice message={`读取失败：${page.error.message}`} onRetry={() => void page.reload()} /> : <ListSkeleton rows={4} />;
   return (
     <>
       {data.scanned < data.total ? (
         <p class="muted complete-note">正在后台读取影片所属的系列（{data.scanned} / {data.total}），读完会自动出现更多。</p>
       ) : null}
       {!data.collections.length ? (
-        <div class="card empty"><strong>{data.scanned < data.total ? "还没有读到可补全的系列" : "已入馆影片所属的系列都齐了"}</strong></div>
+        <EmptyState title={data.scanned < data.total ? "还没有读到可补全的系列" : "已入馆影片所属的系列都齐了"} description="已入馆影片所属的系列读完后，会在这里列出还缺的影片。" />
       ) : (
         <ul class="complete-list">
           {data.collections.map((collection) => {
@@ -167,7 +169,7 @@ function Directors() {
         <input type="search" value={query} placeholder="导演名（中文或英文）" onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
         <button class="btn btn-primary" type="submit" disabled={searching || !query.trim()}>{searching ? "搜索中…" : "搜索导演"}</button>
       </form>
-      {matches && !matches.length ? <p class="muted">没有找到导演。</p> : null}
+      {matches && !matches.length ? <EmptyState title="没有找到导演" description="换个写法，或用英文名再试一次。" /> : null}
       {matches?.length ? (
         <div class="chips" role="group" aria-label="搜索到的导演">
           {matches.map((match) => (
@@ -179,7 +181,7 @@ function Directors() {
           ))}
         </div>
       ) : null}
-      {selected !== null && !data ? <p class="muted">{films.error ? `读取失败：${films.error.message}` : "读取中…"}</p> : null}
+      {selected !== null && !data ? (films.error ? <ErrorNotice message={`读取失败：${films.error.message}`} onRetry={() => void films.reload()} /> : <ListSkeleton rows={4} />) : null}
       {data ? (
         <section class="card complete-card">
           <div class="complete-head">

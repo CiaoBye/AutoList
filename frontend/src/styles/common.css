@@ -74,6 +74,10 @@
   max-width: calc(var(--reading-max) - 2 * var(--page-gutter));
 }
 
+.page.page-narrow > * {
+  max-width: calc(var(--narrow-max) - 2 * var(--page-gutter));
+}
+
 .page-head {
   display: flex;
   flex-wrap: wrap;
@@ -179,18 +183,25 @@
   color: var(--issue-fg);
 }
 
-.empty {
+/* 空状态：居中、限宽，标题 + 一句说明 + 主操作。 */
+.state-empty {
   display: grid;
   place-items: center;
-  gap: var(--space-2);
-  padding: var(--space-8) var(--space-4);
+  gap: var(--space-3);
+  max-width: 440px;
+  margin: var(--space-8) auto;
+  padding: var(--space-6);
   color: var(--muted);
   text-align: center;
 }
 
-.empty strong {
+.state-empty strong {
   color: var(--ink);
-  font-size: var(--fs-body);
+  font-size: var(--fs-l);
+}
+
+.state-empty p {
+  margin: 0;
 }
 
 .badge {
@@ -441,6 +452,30 @@
   width: 100%;
   height: 14px;
   border-radius: 999px;
+}
+
+/* 列表与卡片的骨架：一行行细条，保持与真实内容同形。 */
+.skeleton-row {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--wash);
+}
+
+.skeleton-row .skeleton-line + .skeleton-line {
+  margin-top: var(--space-2);
+}
+
+.skeleton-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-5);
+}
+
+.skeleton-banner {
+  height: 180px;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-m);
 }
 
 .toolbar {

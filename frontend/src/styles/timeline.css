@@ -13,7 +13,7 @@
 @media (min-width: 900px) {
   .timeline-day {
     display: grid;
-    grid-template-columns: 110px minmax(0, 1fr);
+    grid-template-columns: 140px minmax(0, 1fr);
     gap: var(--space-5);
     align-items: start;
   }
@@ -25,6 +25,7 @@
     padding-top: var(--space-2);
     border-top: var(--ledger-margin);
     font-size: var(--fs-xl);
+    white-space: nowrap;
   }
 }
 
@@ -66,23 +67,17 @@
 }
 
 
+/* 标题与详情按行宽流式排布：短的放在一行，长的折到下一行并占满，不再固定分列把右侧留空。 */
 .timeline-text {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-3);
   min-width: 0;
 }
 
-/* 宽屏下一条动态排成一行：时间、标题、详情各占一列，详情用满剩余宽度，不再两行堆叠把右边留空。 */
-@media (min-width: 1100px) {
-  .timeline-item {
-    grid-template-columns: 56px 44px minmax(180px, 320px) minmax(0, 1fr);
-    gap: var(--space-4);
-  }
-
-  .timeline-text {
-    display: contents;
-  }
+.timeline-text span {
+  flex: 1 1 200px;
 }
 
 .timeline-title {

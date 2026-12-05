@@ -3,6 +3,7 @@ import { api, ApiError } from "../api";
 import { ImportDialog } from "../components/ImportDialog";
 import { Poster } from "../components/Poster";
 import { PosterSkeletons } from "../components/Skeleton";
+import { EmptyState, ErrorNotice } from "../components/StateViews";
 import { IssueBadges, StatusBadge } from "../components/StatusBadge";
 import { useLoad, useToast } from "../hooks";
 import { href, navigate, type Route } from "../router";
@@ -29,6 +30,8 @@ const ISSUES: FilmIssue[] = [
 ];
 /** 一次批量升级最多选这么多部（站点请求照常经各站点的限速）。 */
 const UPGRADE_BATCH_MAX = 20;
+/** “更多筛选”里的画质档位（与馆藏结构的档位一致）。 */
+const TIERS = ["2160", "1080", "720", "480", "unknown"] as const;
 
 type View = "grid" | "list";
 
@@ -100,6 +103,18 @@ export function Films({ route }: { route: Route }) {
   const data = films.data;
   const playlistId = playlist ? Number(playlist) : data?.playlists[0]?.id ?? null;
   const counts = data?.counts;
+  // 主行只留状态；标记、观看与画质收进“更多筛选”，正在用的那一项留在主行方便取消。
+  const issueKeys = ISSUES.filter((issue) => (counts?.[`issue:${issue}`] ?? 0) > 0);
+  // Emby 里一部都没看过时，“未看”就是全部已入馆、“已看”恒为 0，不显示这组筛选（正在用时仍显示，方便取消）。
+  const watchKeys = (counts?.["watch:watched"] ?? 0) > 0 || status.startsWith("watch:") ? (["watch:unwatched", "watch:watched"] as const) : [];
+  const tierKeys = TIERS.filter((tier) => (counts?.[`tier:${tier}`] ?? 0) > 0);
+  const activeSecondary = (() => {
+    if (!counts) return null;
+    if (status.startsWith("issue:")) return { label: ISSUE_LABELS[status.slice(6) as FilmIssue] ?? "标记", count: counts[status] ?? 0 };
+    if (status.startsWith("watch:")) return { label: status === "watch:watched" ? "已看" : "未看", count: counts[status] ?? 0 };
+    if (status.startsWith("tier:")) return { label: status === "tier:unknown" ? "画质 未知" : `画质 ${status.slice(5)}p`, count: counts[status] ?? 0 };
+    return null;
+  })();
 
   const runBatch = async () => {
     if (!playlistId) return;
@@ -223,34 +238,70 @@ export function Films({ route }: { route: Route }) {
                 {STATUS_LABELS[item]} <span class="count">{counts[item]}</span>
               </a>
             ))}
-            {status.startsWith("tier:") ? (
-              <a class="chip" aria-current="true" href={href("/films", { ...params, status: null, page: null })} title="取消画质筛选">
-                画质 {status === "tier:unknown" ? "未知" : `${status.slice(5)}p`} <span class="count">{counts[status] ?? 0}</span> ×
+            {/* 正在用的标记、观看或画质筛选留在这一行，方便取消。 */}
+            {activeSecondary ? (
+              <a class="chip" aria-current="true" href={href("/films", { ...params, status: null, page: null })} title={`取消“${activeSecondary.label}”筛选`}>
+                {activeSecondary.label} <span class="count">{activeSecondary.count}</span> ×
               </a>
             ) : null}
-            {/* Emby 里一部都没看过时，“未看”就是全部已入馆、“已看”恒为 0，不显示这组筛选（正在用时仍显示，方便取消）。 */}
-            {counts["watch:watched"] > 0 || status.startsWith("watch:")
-              ? (["watch:unwatched", "watch:watched"] as const).map((key) => (
-                  <a
-                    key={key}
-                    class="chip"
-                    aria-current={status === key ? "true" : undefined}
-                    href={href("/films", { ...params, status: key, page: null })}
-                  >
-                    {key === "watch:unwatched" ? "未看" : "已看"} <span class="count">{counts[key]}</span>
-                  </a>
-                ))
-              : null}
-            {ISSUES.filter((issue) => counts[`issue:${issue}`] > 0).map((issue) => (
-              <a
-                key={issue}
-                class={`chip ${UPGRADE_ISSUES.includes(issue) ? "chip-upgrade" : "chip-issue"}`}
-                aria-current={status === `issue:${issue}` ? "true" : undefined}
-                href={href("/films", { ...params, status: `issue:${issue}`, page: null })}
-              >
-                {ISSUE_LABELS[issue]} <span class="count">{counts[`issue:${issue}`]}</span>
-              </a>
-            ))}
+            {issueKeys.length || watchKeys.length || tierKeys.length ? (
+              <details class="more-filters">
+                <summary class="btn">更多筛选</summary>
+                <div class="panel card">
+                  {issueKeys.length ? (
+                    <>
+                      <h3>标记</h3>
+                      <div class="chips">
+                        {issueKeys.map((issue) => (
+                          <a
+                            key={issue}
+                            class={`chip chip-small ${UPGRADE_ISSUES.includes(issue) ? "chip-upgrade" : "chip-issue"}`}
+                            aria-current={status === `issue:${issue}` ? "true" : undefined}
+                            href={href("/films", { ...params, status: `issue:${issue}`, page: null })}
+                          >
+                            {ISSUE_LABELS[issue]} <span class="count">{counts[`issue:${issue}`]}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                  {watchKeys.length ? (
+                    <>
+                      <h3>观看</h3>
+                      <div class="chips">
+                        {watchKeys.map((key) => (
+                          <a
+                            key={key}
+                            class="chip chip-small"
+                            aria-current={status === key ? "true" : undefined}
+                            href={href("/films", { ...params, status: key, page: null })}
+                          >
+                            {key === "watch:unwatched" ? "未看" : "已看"} <span class="count">{counts[key]}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                  {tierKeys.length ? (
+                    <>
+                      <h3>画质</h3>
+                      <div class="chips">
+                        {tierKeys.map((tier) => (
+                          <a
+                            key={tier}
+                            class="chip chip-small"
+                            aria-current={status === `tier:${tier}` ? "true" : undefined}
+                            href={href("/films", { ...params, status: `tier:${tier}`, page: null })}
+                          >
+                            {tier === "unknown" ? "未知" : `${tier}p`} <span class="count">{counts[`tier:${tier}`]}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </details>
+            ) : null}
           </div>
         ) : (
           <span class="grow" />
@@ -291,14 +342,7 @@ export function Films({ route }: { route: Route }) {
         </div>
       </div>
 
-      {films.error && !data ? (
-        <div class="notice notice-bad" role="alert">
-          片单读取失败：{films.error.message}
-          <button class="btn btn-small" type="button" onClick={() => void films.reload()}>
-            重试
-          </button>
-        </div>
-      ) : null}
+      {films.error && !data ? <ErrorNotice message={`片单读取失败：${films.error.message}`} onRetry={() => void films.reload()} /> : null}
 
       {!data && !films.error ? (
         <>
@@ -308,9 +352,20 @@ export function Films({ route }: { route: Route }) {
       ) : null}
 
       {data && !data.items.length ? (
-        <div class="card empty">
-          <strong>{query ? "没有匹配的影片" : data.playlists.length ? "这个筛选下没有影片" : "还没有片单"}</strong>
-        </div>
+        <EmptyState
+          title={query ? "没有匹配的影片" : data.playlists.length ? "这个筛选下没有影片" : "还没有片单"}
+          description={query ? "换个搜索词，或清空后查看全部。" : data.playlists.length ? "换个筛选条件，或回到全部。" : "导入一份片单，AutoList 会对照 Emby 找出还缺哪些。"}
+        >
+          {query || data.playlists.length ? (
+            <a class="btn btn-primary" href={href("/films", { ...params, status: null, q: null, page: null })}>
+              查看全部
+            </a>
+          ) : (
+            <button class="btn btn-primary" type="button" onClick={() => setImporting(true)}>
+              导入片单
+            </button>
+          )}
+        </EmptyState>
       ) : null}
 
       {data && upgradeMode && data.items.length ? (
@@ -359,9 +414,7 @@ export function Films({ route }: { route: Route }) {
               />
               <span class="shelf-rail" aria-hidden="true" />
               <span class="film-card-title">{film.title}</span>
-              <span class="film-card-sub">
-                {film.year ?? "—"} · {film.original_title}
-              </span>
+              <span class="film-card-sub num">{film.year ?? "—"}</span>
             </button>
             </div>
           ))}

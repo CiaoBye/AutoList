@@ -55,6 +55,12 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
+  /* 两列的卡片各自按内容高度，不互相拉伸。 */
+  align-items: start;
+}
+
+.overview-body .skeleton-line + .skeleton-line {
+  margin-top: var(--space-2);
 }
 
 .service-tiles {

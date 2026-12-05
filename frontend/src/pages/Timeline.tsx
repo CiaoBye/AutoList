@@ -3,6 +3,8 @@ import { useLoad } from "../hooks";
 import { href, navigate, type Route } from "../router";
 import type { Timeline, TimelineEvent } from "../types";
 import { History } from "./History";
+import { ListSkeleton } from "../components/Skeleton";
+import { EmptyState, ErrorNotice } from "../components/StateViews";
 import { TaskDrawer } from "./TaskDrawer";
 
 type Kind = "all" | "films" | "system";
@@ -87,7 +89,7 @@ export function Timeline({ route }: { route: Route }) {
 
   if (view === "history") {
     return (
-      <main class="page">
+      <main class="page page-narrow">
         <div class="page-head">
           <h1>馆志</h1>
           <span class="grow" />
@@ -99,7 +101,7 @@ export function Timeline({ route }: { route: Route }) {
   }
 
   return (
-    <main class="page">
+    <main class="page page-narrow">
       <div class="page-head">
         <h1>馆志</h1>
         <span class="grow" />
@@ -116,17 +118,9 @@ export function Timeline({ route }: { route: Route }) {
         </a>
       </div>
 
-      {events.error && !events.data ? (
-        <div class="notice notice-bad" role="alert">
-          馆志读取失败：{events.error.message}
-        </div>
-      ) : null}
-      {!events.data && !events.error ? <p class="muted">正在读取馆志……</p> : null}
-      {events.data && !events.data.items.length ? (
-        <div class="card empty">
-          <strong>馆志里还没有记录</strong>
-        </div>
-      ) : null}
+      {events.error && !events.data ? <ErrorNotice message={`馆志读取失败：${events.error.message}`} onRetry={() => void events.reload()} /> : null}
+      {!events.data && !events.error ? <ListSkeleton rows={8} /> : null}
+      {events.data && !events.data.items.length ? <EmptyState title="馆志里还没有记录" description="寻片、提交、入馆都会记在这里。" /> : null}
 
       {groups.map((group) => (
         <section key={group.key} class="timeline-day" aria-label={dayLabel(group.key)}>

@@ -79,7 +79,7 @@ export function Overview({ health }: { health: SettingsHealth }) {
             <a class="overview-more" href={href("/settings/sites")}>查看站点 →</a>
           </header>
           {!health.sites.data ? (
-            <p class="muted overview-body">正在读取站点……</p>
+            <div class="overview-body"><span class="skeleton skeleton-line" /><span class="skeleton skeleton-line is-short" /></div>
           ) : (
             <>
               <div class="overview-figure">
@@ -127,7 +127,7 @@ export function Overview({ health }: { health: SettingsHealth }) {
             <a class="overview-more" href={href("/settings/sites")}>同步设置 →</a>
           </header>
           {!cc ? (
-            <p class="muted overview-body">正在读取 CookieCloud 状态……</p>
+            <div class="overview-body"><span class="skeleton skeleton-line" /><span class="skeleton skeleton-line is-short" /></div>
           ) : !cc.configured ? (
             <p class="notice overview-body">尚未配置 CookieCloud</p>
           ) : (
@@ -175,7 +175,7 @@ export function Overview({ health }: { health: SettingsHealth }) {
             <a class="overview-more" href={href("/settings/logs")}>诊断 →</a>
           </header>
           {!health.problems.data ? (
-            <p class="muted overview-body">正在读取日志……</p>
+            <div class="overview-body"><span class="skeleton skeleton-line" /><span class="skeleton skeleton-line is-short" /></div>
           ) : health.recentProblems.length ? (
             <ul class="overview-rows">
               {health.recentProblems.slice(0, 5).map((event, index) => {

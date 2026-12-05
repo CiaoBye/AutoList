@@ -91,6 +91,7 @@
 
 .settings-content {
   min-width: 0;
+  max-width: var(--reading-max);
 }
 
 .settings-stack {

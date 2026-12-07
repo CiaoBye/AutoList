@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -280,6 +281,10 @@ CREATE INDEX IF NOT EXISTS idx_search_attempts_site ON search_attempts(site_id);
 CREATE INDEX IF NOT EXISTS idx_search_task_logs_task ON search_task_logs(task_id);
 CREATE INDEX IF NOT EXISTS idx_candidates_task ON candidates(task_id);
 CREATE INDEX IF NOT EXISTS idx_candidates_item ON candidates(playlist_item_id);
+CREATE INDEX IF NOT EXISTS idx_candidates_item_task ON candidates(playlist_item_id, task_id);
+CREATE INDEX IF NOT EXISTS idx_candidates_item_task_elig ON candidates(playlist_item_id, task_id, eligibility);
+CREATE INDEX IF NOT EXISTS idx_search_attempts_item_finished ON search_attempts(playlist_item_id, finished_at);
+CREATE INDEX IF NOT EXISTS idx_search_attempts_item_task ON search_attempts(playlist_item_id, task_id);
 CREATE INDEX IF NOT EXISTS idx_search_tasks_status_updated ON search_tasks(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_search_tasks_updated_dt ON search_tasks(datetime(updated_at));
 CREATE INDEX IF NOT EXISTS idx_search_tasks_playlist ON search_tasks(playlist_id);
@@ -302,8 +307,41 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_library_scan_active_playlist
 """
 
 
+_local = threading.local()
+_pool_gen = 0
+_write_gen = 0
+
+
+def db_write_generation() -> int:
+    return _write_gen
+
+
+def db_read_version(conn: sqlite3.Connection) -> tuple[str, int, int, int]:
+    """Exact DB snapshot version: changes on any in-process commit, reconnect, or cross-process SQLite write."""
+    dv = int(conn.execute("PRAGMA data_version").fetchone()[0])
+    return (settings.data_dir, _pool_gen, _write_gen, dv)
+
+
+def close_connections() -> None:
+    """Close cached thread-local connection(s) and bump generation (e.g. before/after restore or init)."""
+    global _pool_gen, _write_gen
+    _pool_gen += 1
+    _write_gen += 1
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+        _local.conn = None
+        _local.data_dir = None
+        _local.gen = -1
+        _local.depth = 0
+
+
 def initialize() -> None:
     """建表与迁移入口：建表前的迁移 → 建表 → 补齐新增列 → 按编号迁移 → 索引 → 默认配置。"""
+    close_connections()
     Path(settings.data_dir).mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         previous_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -329,18 +367,50 @@ def initialize() -> None:
     (Path(settings.data_dir) / "playlist-autodown.db").chmod(0o600)
 
 
-@contextmanager
-def connect() -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(Path(settings.data_dir) / "playlist-autodown.db", timeout=5.0)
+def _thread_conn() -> sqlite3.Connection:
+    data_dir = settings.data_dir
+    conn = getattr(_local, "conn", None)
+    if conn is not None and _local.data_dir == data_dir and _local.gen == _pool_gen:
+        return conn
+    if conn is not None:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+    conn = sqlite3.connect(f"{data_dir}/playlist-autodown.db", timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA cache_size = -16000")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    _local.conn = conn
+    _local.data_dir = data_dir
+    _local.gen = _pool_gen
+    _local.depth = 0
+    return conn
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    global _write_gen
+    conn = _thread_conn()
+    depth = _local.depth
+    _local.depth = depth + 1
     try:
         yield conn
-        conn.commit()
+        if depth == 0 and conn.in_transaction:
+            conn.commit()
+            _write_gen += 1
+    except BaseException:
+        if depth == 0 and conn.in_transaction:
+            try:
+                conn.rollback()
+            except sqlite3.Error:
+                pass
+        raise
     finally:
-        conn.close()
+        _local.depth = depth
 
 
 def config_values() -> dict[str, str]:

@@ -154,7 +154,7 @@ async def film_detail(item_id: int) -> dict[str, Any]:
         "next_search_at": item.get("next_search_at"),
         "identity_flag": identity_flag(item) if "no_eligible" in film["issues"] else None,
         "library_versions": library_versions,
-        "library_tier": _best_tier(versions),
+        "library_tier": _best_tier(versions) or film.get("library_tier"),
         "upgrade_above": upgrade_above,
         "upgrade_searching": upgrade_searching,
         "upgrade_enabled": settings.upgrade_enabled,
@@ -168,9 +168,10 @@ async def film_detail(item_id: int) -> dict[str, Any]:
 async def clear_film_candidates(item_id: int) -> dict[str, Any]:
     """清除这部影片没选定的候选，让它回到“缺片”、重新进入批量寻片；已选定的保留。"""
     with connect() as conn:
-        if not film_item(conn, item_id):
+        item = film_item(conn, item_id)
+        if not item:
             raise HTTPException(404, "影片不存在")
-        if item_in_active_search(conn, film_item(conn, item_id)["playlist_id"], item_id):
+        if item_in_active_search(conn, item["playlist_id"], item_id):
             raise HTTPException(409, "这部影片正在寻片")
     return {"cleared": clear_candidates(item_id)}
 

@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import urllib.request
+from pathlib import Path
 from typing import Any
 
+from .config import settings
 from .state import SCHEDULER_HEARTBEAT_TIMEOUT_SECONDS
 
 
@@ -47,7 +49,8 @@ def check() -> None:
         raise RuntimeError("API 健康检查失败")
     validate_scheduler_health(payload)
     try:
-        database = sqlite3.connect("/data/playlist-autodown.db", timeout=2)
+        db_path = Path(settings.data_dir) / "playlist-autodown.db"
+        database = sqlite3.connect(db_path, timeout=2)
         try:
             database.execute("PRAGMA query_only=ON")
             quick_check = database.execute("PRAGMA quick_check(1)").fetchone()

@@ -13,7 +13,7 @@ from ..config import settings
 from ..database import connect
 from ..security import sanitize_sensitive_text
 from ..util import first_value, rows_to_dicts, utc_now
-from ..domain.titles import is_transmission_downloading, normalized_download_name, strict_torrent_matches_item
+from ..domain.titles import TitleIndex, is_transmission_downloading, normalized_download_name, strict_torrent_matches_item
 
 
 DOWNLOAD_LIFECYCLE_LABELS = {
@@ -226,6 +226,8 @@ def _active_history_matches(
         if n:
             by_name.setdefault(n, []).append(row)
 
+    title_index: TitleIndex | None = None
+    rows_by_item_id: dict[int, list[dict[str, Any]]] = {}
     for torrent in active_torrents:
         torrent_hash = str(torrent.get("hashString") or "").strip().casefold()
         if torrent_hash and torrent_hash in by_hash:
@@ -236,7 +238,8 @@ def _active_history_matches(
             if len(hash_matches) > 1:
                 ambiguous.update(int(row["id"]) for row in hash_matches)
                 continue
-        name = normalized_download_name(first_value(torrent, ("name", "torrent_name"), ""))
+        raw_tname = str(first_value(torrent, ("name", "torrent_name"), ""))
+        name = normalized_download_name(raw_tname)
         if name and name in by_name:
             name_matches = by_name[name]
             if len(name_matches) == 1:
@@ -245,7 +248,19 @@ def _active_history_matches(
             if len(name_matches) > 1:
                 ambiguous.update(int(row["id"]) for row in name_matches)
                 continue
-        identity_matches = [row for row in eligible if _history_torrent_matches(row, torrent)]
+        if title_index is None:
+            unique_items: dict[int, dict[str, Any]] = {}
+            for row in eligible:
+                pi = row.get("_playlist_item")
+                if pi and pi.get("id") is not None:
+                    pid = int(pi["id"])
+                    unique_items.setdefault(pid, pi)
+                    rows_by_item_id.setdefault(pid, []).append(row)
+            title_index = TitleIndex(list(unique_items.values()))
+        identity_matches = [
+            row for hit in title_index.match_strict(raw_tname)
+            for row in rows_by_item_id.get(int(hit["id"]), ())
+        ]
         if len(identity_matches) == 1:
             # 已经按 hash 或名称对上的种子不被片名相近的另一个种子（如换资源前的旧种子）顶掉。
             matched.setdefault(int(identity_matches[0]["id"]), torrent)

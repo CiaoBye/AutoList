@@ -11,7 +11,7 @@ from typing import Any
 from ..clients import MoviePilotClient, TMDBClient, TransmissionClient
 from ..config import settings
 from ..database import connect
-from ..domain.titles import normalized_download_name, strict_torrent_matches_item
+from ..domain.titles import TitleIndex, normalized_download_name
 from ..queries import downloads as queries
 from ..logs import event_logger
 from ..security import safe_error, sanitize_sensitive_text, signed_media_url
@@ -82,9 +82,16 @@ def _direct_film(
         or by_name.get(normalized_download_name(torrent.get("name")))
 
 
+_title_index_cache: tuple[int, TitleIndex] | None = None
+
+
 def _fallback_film(name: str, films: list[dict[str, Any]]) -> int | None:
-    """按片名与年份兜底：只有唯一一部影片匹配才算，返回它的影片编号。"""
-    found = [item for item in films if strict_torrent_matches_item(item, name)]
+    """按片名与年份兜底：经倒排索引查找，只有唯一一部影片匹配才算，返回它的影片编号。"""
+    global _title_index_cache
+    sig = _films_signature(films)
+    if _title_index_cache is None or _title_index_cache[0] != sig:
+        _title_index_cache = (sig, TitleIndex(films))
+    found = _title_index_cache[1].match_strict(name)
     return to_int(found[0]["id"]) if len(found) == 1 else None
 
 
@@ -111,7 +118,7 @@ async def _match_films(
     names = {str(torrent.get("name") or "") for torrent, film in zip(torrents, direct) if film is None}
     pending = sorted(name for name in names if name not in cache)
     if pending:
-        results = await asyncio.to_thread(lambda: [_fallback_film(name, films) for name in pending])
+        results = [_fallback_film(name, films) for name in pending]
         cache = {**{name: cache[name] for name in names if name in cache}, **dict(zip(pending, results))}
     _fallback_cache = (signature, cache)
     by_id = {to_int(item["id"]): item for item in films}

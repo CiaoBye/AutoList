@@ -281,6 +281,7 @@ async def submit_selection() -> dict[str, Any]:
             blocked_unknown: list[dict[str, Any]] = []
             removed: list[dict[str, Any]] = []
             blocked_site: list[dict[str, Any]] = []
+            submitted_items_in_batch: set[int] = set()
             for candidate in rows:
                 item_snapshot = playlist_item_snapshot({
                     "id": candidate["playlist_snapshot_id"],
@@ -318,7 +319,7 @@ async def submit_selection() -> dict[str, Any]:
                     already_submitted = queries.release_already_submitted(
                         conn, candidate["id"], resource_key, candidate["playlist_item_id"], candidate["site_name"],
                     )
-                if already_submitted:
+                if already_submitted or to_int(candidate["playlist_item_id"]) in submitted_items_in_batch:
                     skipped.append({"candidate_id": candidate["id"], "title": candidate["playlist_original_title"], "reason": "该发布已提交过"})
                     _drop_from_selection(candidate["id"])
                     continue
@@ -406,6 +407,7 @@ async def submit_selection() -> dict[str, Any]:
                     if success:
                         queries.mark_submitted(conn, candidate["id"])
                         completed += 1
+                    submitted_items_in_batch.add(to_int(candidate["playlist_item_id"]))
                 if success:
                     # 事务提交后再删上下文，避免在同一数据库上等待自己的写锁。
                     forget_raw_candidate(candidate["id"])

@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
 from ..clients import EmbyClient
 from ..config import settings
-from ..database import connect
+from ..contexts import _key_id
+from ..database import connect, db_read_version
 from ..queries.films import playlist_items, playlist_summaries, submitted_downloads
 from ..queries.search import active_search_progress
 from ..queries.sites import site_display_rows
-from ..services.candidates import candidate_view, latest_candidate_rows
+from ..services.candidates import candidate_view, latest_candidate_rows, resolution_order
+from ..state import raw_candidates
 from ..services.films import (
     project_films,
 )
@@ -26,6 +29,35 @@ from ..responses import PickPage
 from ..services.identity import identity_flag
 
 router = APIRouter()
+
+
+_VIEWS_CACHE: dict[tuple[Any, ...], dict[int, dict[str, Any]]] = {}
+
+
+def _build_views(
+    conn: Any, chosen_ids: list[int],
+) -> dict[int, dict[str, Any]]:
+    cache_key = (db_read_version(conn), int(time.time() // 60), _key_id(), tuple(chosen_ids))
+    cached = _VIEWS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    rows_by_item = latest_candidate_rows(conn, chosen_ids)
+    site_rows = site_display_rows(conn)
+    all_cand_ids = [str(row["id"]) for rows in rows_by_item.values() for row in rows]
+    available_ctx = raw_candidates.available(all_cand_ids, conn=conn) if all_cand_ids else set()
+    res_order = set(resolution_order())
+    site_profiles = {str(row["name"]).lower(): row for row in site_rows}
+    views = {
+        iid: candidate_view(
+            rows_by_item.get(iid, []), site_rows,
+            available_contexts=available_ctx, res_order=res_order, _site_profiles=site_profiles,
+        )
+        for iid in chosen_ids
+    }
+    if len(_VIEWS_CACHE) > 8:
+        _VIEWS_CACHE.clear()
+    _VIEWS_CACHE[cache_key] = views
+    return views
 
 
 PICK_BUCKETS = ("candidates", "selected", "upgrade", "no_eligible", "stalled")
@@ -116,12 +148,10 @@ async def picks(playlist_id: int | None = None, status: str = "all") -> dict[str
     next_search = {item["id"]: item.get("next_search_at") for item in items}
     flags = {item["id"]: identity_flag(item) for item in items}
     with connect() as conn:
-        rows_by_item = latest_candidate_rows(conn, [film["id"] for film in chosen])
-        site_rows = site_display_rows(conn)
+        views = dict(_build_views(conn, [film["id"] for film in chosen]))
     for film in chosen:
         film["bucket"] = _pick_bucket(film)
     current = await _current_releases(chosen)
-    views = {film["id"]: candidate_view(rows_by_item.get(film["id"], []), site_rows) for film in chosen}
     for film in chosen:
         # 换掉停滞的下载时，低于原来那条的画质不再列出（原来是 2160p 就不给 1080p）。
         floor = _original_height(current.get(film["id"], []))

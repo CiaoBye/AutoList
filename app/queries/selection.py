@@ -80,7 +80,9 @@ def release_already_submitted(
     return conn.execute(
         """SELECT 1 FROM download_history h
            WHERE h.success=1 AND (
-             h.candidate_id=? OR h.resource_key=? OR EXISTS (
+             h.candidate_id=?
+             OR (h.resource_key=? AND (h.playlist_item_id=? OR h.playlist_item_id IS NULL))
+             OR EXISTS (
                SELECT 1 FROM candidates c WHERE c.id=h.candidate_id
                  AND c.playlist_item_id=? AND c.site_name=? AND c.resource_key=?
              )
@@ -89,7 +91,7 @@ def release_already_submitted(
            SELECT 1 FROM candidates c
            WHERE c.id=? AND c.submitted_at IS NOT NULL
            LIMIT 1""",
-        (candidate_id, resource_key, playlist_item_id, site_name, resource_key, candidate_id),
+        (candidate_id, resource_key, playlist_item_id, playlist_item_id, site_name, resource_key, candidate_id),
     ).fetchone() is not None
 
 

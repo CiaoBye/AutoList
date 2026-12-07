@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+from lxml import etree
 import lxml.html
+from cssselect import GenericTranslator
 
 from .errors import CloudflareChallenge, CookieExpired, SearchCaptcha, SiteMaintenance, TwoFactorRequired
 from .models import Torrent
@@ -65,32 +67,71 @@ def build_params(profile: SiteProfile, title: str, imdb_id: str | None) -> dict[
     return params
 
 
+_RE_2FA = re.compile(r"2fa|twofactor|two_factor")
+_RE_MAINT = re.compile(r"/(?:claim|maintain|maintenance|upgrade)\b")
+_RE_TITLE = re.compile(r"<title>(.*?)</title>", re.I | re.S)
+_RE_PWD_INPUT = re.compile(r"<input[^>]+(?:name|type)=[\"'](?:password|passwd)[\"']", re.I)
+_RE_LOGIN_FORM = re.compile(r"<form[^>]+action=[\"'][^\"']*(?:take)?login\.php", re.I)
+_RE_USER_INPUT = re.compile(r"<input[^>]+name=[\"'](?:username|user|uid)[\"']", re.I)
+_RE_SORT = re.compile(r"[?&]sort=(\d+)")
+_RE_NUM = re.compile(r"\d[\d,]*")
+_RE_DIGITS_ONLY = re.compile(r"[\d,]+")
+_RE_PEERS = re.compile(r"\s*([\d,]+)\s*/\s*([\d,]+)\s*")
+_RE_DATE = re.compile(r"(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})")
+_RE_REL_UNITS: tuple[tuple[re.Pattern[str], int], ...] = (
+    (re.compile(r"(\d+)\s*年"), 365),
+    (re.compile(r"(\d+)\s*月"), 30),
+    (re.compile(r"(\d+)\s*周"), 7),
+    (re.compile(r"(\d+)\s*天"), 1),
+)
+_RE_RECENT_TIME = re.compile(r"\d+\s*(?:时|小时|分)")
+_RE_FREE_TEXT = re.compile(r"(?:^|[\s_/.-])(freeleech|free)(?:[\s_/.-]|$)", re.I)
+_RE_DL_HREF = re.compile(r"download\.php\?[^\"'\s<>]+")
+
+_XP_CELLS = etree.XPath("./td|./th")
+_XP_TD = etree.XPath("./td")
+_XP_TH_OR_COLHEAD = etree.XPath("./th|./td[contains(@class,'colhead')]")
+_XP_LINKS = etree.XPath(".//a[@href]")
+_XP_HREFS = etree.XPath(".//a/@href")
+_XP_FORMS = etree.XPath(".//form[@action]")
+_XP_TITLES = etree.XPath(".//@title")
+_XP_CLASSES = etree.XPath(".//@class")
+_XP_FREE_ATTRS = etree.XPath(".//img/@src|.//img/@alt|.//@class")
+_XP_PRO_HINTS = etree.XPath('.//img[starts-with(@class, "pro_")]/@onmouseover')
+_XP_HEADER_DESC = etree.XPath(".//@alt|.//@title|.//@class")
+_CSS_XP_CACHE: dict[str, etree.XPath] = {}
+
+
+def _css_xpath(selector: str) -> etree.XPath:
+    xp = _CSS_XP_CACHE.get(selector)
+    if xp is None:
+        xp = etree.XPath(GenericTranslator().css_to_xpath(selector))
+        _CSS_XP_CACHE[selector] = xp
+    return xp
+
+
 def detect_interruption(final_path: str, html: str) -> None:
     """Cookie 能用不代表能搜：登录页、二次验证、维护公告、Cloudflare 都要明确报出来。"""
     path = (final_path or "").lower()
     head = html[:200_000]
     if path.endswith(("/login.php", "/takelogin.php")):
         raise CookieExpired()
-    if re.search(r"2fa|twofactor|two_factor", path):
+    if _RE_2FA.search(path):
         raise TwoFactorRequired()
-    if re.search(r"/(?:claim|maintain|maintenance|upgrade)\b", path):
+    if _RE_MAINT.search(path):
         raise SiteMaintenance()
     if "<title>Just a moment...</title>" in head:
         raise CloudflareChallenge()
-    title = re.search(r"<title>(.*?)</title>", head, re.I | re.S)
+    title = _RE_TITLE.search(head)
     if title and (title.group(1).strip() == "登录" or ":: 登录" in title.group(1)):
         raise CookieExpired()
-    has_password = bool(re.search(r"<input[^>]+(?:name|type)=[\"'](?:password|passwd)[\"']", head, re.I))
-    posts_login = bool(re.search(r"<form[^>]+action=[\"'][^\"']*(?:take)?login\.php", head, re.I))
-    has_username = bool(re.search(r"<input[^>]+name=[\"'](?:username|user|uid)[\"']", head, re.I))
-    if has_password and (posts_login or has_username):
-        raise CookieExpired()
+    if ("password" in head or "passwd" in head or "PASSWORD" in head) and _RE_PWD_INPUT.search(head):
+        if _RE_LOGIN_FORM.search(head) or _RE_USER_INPUT.search(head):
+            raise CookieExpired()
     if any(marker in head for marker in LOGIN_MARKERS) and "logout.php" not in head:
         raise CookieExpired()
-    # 改版站点对搜索单独做人机验证，未通过时只返回一条错误提示，不能当作“没有结果”。
-    if SEARCH_CAPTCHA.search(head):
+    if ("人机" in head or "人機" in head) and SEARCH_CAPTCHA.search(head):
         raise SearchCaptcha()
-    # 登录表单里嵌的 Turnstile 验证码也来自 challenges.cloudflare.com，所以放在登录页判断之后。
     if "challenges.cloudflare.com" in head[:5000] and "logout.php" not in head:
         raise CloudflareChallenge()
 
@@ -105,10 +146,14 @@ def is_signed_download(url: str | None) -> bool:
 
 
 def fresh_signed_download(html: str, torrent_id: str, base_url: str) -> str | None:
-    """从详情页找到这个种子当前有效的签名下载地址（不含打包下载 type=zip 的那个）。"""
-    for match in SIGNED_DOWNLOAD.finditer(html):
-        if match.group(1) == torrent_id:
-            return urljoin(base_url, f"download.php?id={match.group(1)}&t={match.group(2)}&sign={match.group(3)}")
+    """从详情页找到这个种子当前有效的签名下载地址（任意参数顺序，不含打包下载 type=zip）。"""
+    for match in _RE_DL_HREF.finditer(html):
+        raw_qs = match.group(0).split("?", 1)[1].replace("&amp;", "&")
+        qs = parse_qs(raw_qs)
+        if qs.get("type") == ["zip"]:
+            continue
+        if (qs.get("id") or [""])[0] == torrent_id and qs.get("t") and qs.get("sign"):
+            return urljoin(base_url, f"download.php?id={torrent_id}&t={qs['t'][0]}&sign={qs['sign'][0]}")
     return None
 
 
@@ -120,7 +165,8 @@ def torrent_deleted(status_code: int, html: str) -> bool:
 
 
 def _text(element: Any) -> str:
-    return re.sub(r"\s+", " ", element.text_content() or "").strip()
+    raw = element.text_content()
+    return " ".join(raw.split()) if raw else ""
 
 
 def _own_rows(table: Any) -> list[Any]:
@@ -130,16 +176,16 @@ def _own_rows(table: Any) -> list[Any]:
 
 def _header_columns(row: Any, profile: SiteProfile) -> dict[str, int]:
     columns: dict[str, int] = {}
-    for index, cell in enumerate(row.xpath("./td|./th")):
+    for index, cell in enumerate(_XP_CELLS(row)):
         field = None
         if profile.header_by_sort:
-            for link in cell.xpath(".//a/@href"):
-                match = re.search(r"[?&]sort=(\d+)", link)
+            for link in _XP_HREFS(cell):
+                match = _RE_SORT.search(link)
                 if match and match.group(1) in SORT_COLUMNS:
                     field = SORT_COLUMNS[match.group(1)]
                     break
         if field is None:
-            described = " ".join([_text(cell), *cell.xpath(".//@alt|.//@title|.//@class")]).lower()
+            described = " ".join([_text(cell), *_XP_HEADER_DESC(cell)]).lower()
             field = next((name for name, words in HEADER_WORDS if any(word.lower() in described for word in words)), None)
         if field and field not in columns:
             columns[field] = index
@@ -147,7 +193,7 @@ def _header_columns(row: Any, profile: SiteProfile) -> dict[str, int]:
 
 
 def _number(text: str) -> int:
-    match = re.search(r"\d[\d,]*", text or "")
+    match = _RE_NUM.search(text or "")
     return int(match.group(0).replace(",", "")) if match else 0
 
 
@@ -160,19 +206,19 @@ def _size(text: str) -> int:
 
 def _publish_time(cell: Any, now: datetime) -> str | None:
     """时间列：优先读 title 里的完整时间，其次是日期文字或“2月 3天”这类存活时间。"""
-    for value in [*cell.xpath(".//@title"), _text(cell)]:
-        match = re.search(r"(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})", value)
+    cell_text = _text(cell)
+    for value in (*_XP_TITLES(cell), cell_text):
+        match = _RE_DATE.search(value)
         if match:
             return f"{match.group(1)}-{int(match.group(2)):02d}-{int(match.group(3)):02d}"
-    text = _text(cell)
-    if "昨天" in text:
+    if "昨天" in cell_text:
         return (now - timedelta(days=1)).strftime("%Y-%m-%d")
     days = 0
-    for unit, factor in (("年", 365), ("月", 30), ("周", 7), ("天", 1)):
-        match = re.search(rf"(\d+)\s*{unit}", text)
+    for pattern, factor in _RE_REL_UNITS:
+        match = pattern.search(cell_text)
         if match:
             days += int(match.group(1)) * factor
-    return (now - timedelta(days=days)).strftime("%Y-%m-%d") if days or re.search(r"\d+\s*(?:时|小时|分)", text) else None
+    return (now - timedelta(days=days)).strftime("%Y-%m-%d") if days or _RE_RECENT_TIME.search(cell_text) else None
 
 
 PROMOTION_UNTIL = re.compile(r"title\s*=\s*(?:&quot;|[\"'])?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
@@ -180,7 +226,7 @@ PROMOTION_UNTIL = re.compile(r"title\s*=\s*(?:&quot;|[\"'])?(\d{4}-\d{2}-\d{2} \
 
 def _promotion_until(row: Any) -> str | None:
     """促销图标的悬浮提示里有“剩余时间：<span title=到期时间>”；没有时限的促销没有这一段。"""
-    for hint in row.xpath('.//img[starts-with(@class, "pro_")]/@onmouseover'):
+    for hint in _XP_PRO_HINTS(row):
         match = PROMOTION_UNTIL.search(str(hint))
         if match:
             return match.group(1)
@@ -188,14 +234,16 @@ def _promotion_until(row: Any) -> str | None:
 
 
 def _promotion(row: Any) -> tuple[float, float, list[str]]:
-    classes = " ".join(row.xpath(".//@class"))
-    match = PROMOTION_CLASS.search(classes)
+    classes = " ".join(_XP_CLASSES(row))
+    match = PROMOTION_CLASS.search(classes) if "pro_" in classes or "PRO_" in classes else None
     if match:
         down, up = PROMOTIONS[match.group(1).lower()]
-    elif re.search(r"(?:^|[\s_/.-])(freeleech|free)(?:[\s_/.-]|$)", " ".join(row.xpath(".//img/@src|.//img/@alt|.//@class")), re.I):
-        down, up = 0.0, 1.0
     else:
-        down, up = 1.0, 1.0
+        attrs = " ".join(_XP_FREE_ATTRS(row))
+        if ("free" in attrs or "FREE" in attrs or "Free" in attrs) and _RE_FREE_TEXT.search(attrs):
+            down, up = 0.0, 1.0
+        else:
+            down, up = 1.0, 1.0
     labels = []
     if down == 0:
         labels.append("FREE")
@@ -211,63 +259,84 @@ def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime 
     now = now or datetime.now()
     document = lxml.html.fromstring(html)
     detail_regex, download_regex = profile.detail_regex, profile.download_regex
-    tables = document.cssselect(profile.list_selector)
+    tables = _css_xpath(profile.list_selector)(document)
     if not tables:
-        # 没有档案里的列表表格（未登记的站点或改过主题）：退回到种子行最多的表格。
         scored = [
-            (sum(1 for row in _own_rows(table) if any(detail_regex.search(href) for href in row.xpath(".//a/@href"))), table)
+            (sum(1 for row in _own_rows(table) if any(detail_regex.search(href) for href in _XP_HREFS(row))), table)
             for table in document.iter("table")
         ]
         tables = [table for count, table in sorted(scored, key=lambda pair: -pair[0]) if count][:1]
     if not tables:
         return []
     rows = _own_rows(tables[0])
-    header = next((row for row in rows if row.xpath("./th") or row.xpath("./td[contains(@class,'colhead')]")), None)
-    if header is None and rows and not any(detail_regex.search(href) for href in rows[0].xpath(".//a/@href")):
+    header = next((row for row in rows if _XP_TH_OR_COLHEAD(row)), None)
+    if header is None and rows and not any(detail_regex.search(href) for href in _XP_HREFS(rows[0])):
         header = rows[0]
     columns = _header_columns(header, profile) if header is not None else {}
     results: dict[str, Torrent] = {}
+    has_seeders_col = "seeders" in columns or "peers" in columns
     for row in rows:
         if row is header:
             continue
-        links = row.xpath(".//a[@href]")
-        detail = next((link for link in links if detail_regex.search(link.get("href", ""))), None)
+        links = _XP_LINKS(row)
+        detail = None
+        download = None
+        imdb = None
+        for link in links:
+            href = link.get("href", "")
+            if detail is None and detail_regex.search(href):
+                detail = link
+            if download is None and download_regex.search(href):
+                download = href
+            if imdb is None and "imdb.com/title/" in href:
+                m_imdb = IMDB_LINK.search(href)
+                if m_imdb:
+                    imdb = "tt" + m_imdb.group(1)[2:].zfill(7)
         if detail is None:
             continue
-        download = next((link.get("href") for link in links if download_regex.search(link.get("href", ""))), None)
         method = "get"
         if not download:
-            action = next((form.get("action") for form in row.xpath(".//form[@action]") if download_regex.search(form.get("action", ""))), None)
+            action = next((form.get("action") for form in _XP_FORMS(row) if download_regex.search(form.get("action", ""))), None)
             download, method = action, "post"
         if not download:
             continue
-        title = (detail.get("title") or _text(detail)).strip()
+        detail_text = _text(detail)
+        title = (detail.get("title") or detail_text).strip()
         if not title:
             continue
-        cells = row.xpath("./td")
-        value = lambda field: _text(cells[columns[field]]) if field in columns and columns[field] < len(cells) else ""
+        cells = _XP_TD(row)
+        n_cells = len(cells)
+        cell_texts: dict[int, str] = {}
+
+        def _ct(idx: int) -> str:
+            val = cell_texts.get(idx)
+            if val is None:
+                val = _text(cells[idx])
+                cell_texts[idx] = val
+            return val
+
+        def value(field: str) -> str:
+            idx = columns.get(field)
+            return _ct(idx) if idx is not None and idx < n_cells else ""
+
         seeders, leechers = _number(value("seeders")), _number(value("leechers"))
         grabs = _number(value("grabs"))
-        if "seeders" not in columns and "peers" not in columns:
-            # 没有表头时按 NexusPHP 的列顺序推断：大小之后依次是做种、下载、完成。
-            size_index = next((index for index, cell in enumerate(cells) if SIZE.search(_text(cell))), None)
-            counts = [_number(_text(cell)) for cell in cells[size_index + 1:] if re.fullmatch(r"[\d,]+", _text(cell))] if size_index is not None else []
+        if not has_seeders_col:
+            size_index = next((index for index in range(n_cells) if SIZE.search(_ct(index))), None)
+            counts = [_number(_ct(i)) for i in range(size_index + 1, n_cells) if _RE_DIGITS_ONLY.fullmatch(_ct(i))] if size_index is not None else []
             seeders, leechers, grabs = (counts + [0, 0, 0])[:3]
-        peers = re.fullmatch(r"\s*([\d,]+)\s*/\s*([\d,]+)\s*", value("peers") or "")
-        if peers:
-            seeders, leechers = _number(peers.group(1)), _number(peers.group(2))
-        size_text = value("size") or next((_text(cell) for cell in cells if SIZE.search(_text(cell))), "")
+        peers_str = value("peers")
+        if peers_str:
+            peers = _RE_PEERS.fullmatch(peers_str)
+            if peers:
+                seeders, leechers = _number(peers.group(1)), _number(peers.group(2))
+        size_text = value("size") or next((_ct(i) for i in range(n_cells) if SIZE.search(_ct(i))), "")
         detail_cell = next(detail.iterancestors("td"), None)
-        description = ""
-        if detail_cell is not None:
-            description = _text(detail_cell).replace(_text(detail), "", 1).strip()[:200]
+        description = _text(detail_cell).replace(detail_text, "", 1).strip()[:200] if detail_cell is not None else ""
         down, up, labels = _promotion(row)
         promotion_until = _promotion_until(row) if down < 1 or up > 1 else None
-        imdb = next((match.group(1) for href in row.xpath(".//a/@href") if (match := IMDB_LINK.search(href))), None)
-        if imdb:
-            # 部分站点省略前导零（tt68646），IMDb 编号至少 7 位。
-            imdb = "tt" + imdb[2:].zfill(7)
-        time_cell = cells[columns["time"]] if "time" in columns and columns["time"] < len(cells) else None
+        time_idx = columns.get("time")
+        time_cell = cells[time_idx] if time_idx is not None and time_idx < n_cells else None
         torrent = Torrent(
             title=title,
             description=description,
@@ -285,7 +354,6 @@ def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime 
             labels=labels,
             promotion_until=promotion_until,
         )
-        # 同一种子在嵌套表格里可能出现两次，按下载地址去重，保留信息更完整的一条。
         current = results.get(torrent.download_url)
         if current is None or torrent.size > current.size:
             results[torrent.download_url] = torrent

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..database import db_read_version
 from ..util import rows_to_dicts, to_int, utc_now
+
+_PLAYLIST_ITEMS_CACHE: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
 
 FILM_ITEM_COLUMNS = """i.id,i.playlist_id,i.rank_no,i.imdb_id,i.original_title,i.year,i.chinese_title,
     i.tmdb_id,i.tmdb_title,i.tmdb_original_title,i.tmdb_year,i.tmdb_imdb_id,i.tmdb_poster_path,i.fanart_poster_url,
@@ -21,6 +24,10 @@ def playlist_summaries(conn: Any) -> list[dict[str, Any]]:
 
 def playlist_items(conn: Any, playlist_id: int | None) -> list[dict[str, Any]]:
     """片单里的影片（按序号）；不指定片单时按片单顺序列出全部影片。"""
+    key = (db_read_version(conn), playlist_id)
+    cached = _PLAYLIST_ITEMS_CACHE.get(key)
+    if cached is not None:
+        return [dict(row) for row in cached]
     if playlist_id is None:
         rows = conn.execute(
             f"""SELECT {FILM_ITEM_COLUMNS} FROM playlist_items i JOIN playlists p ON p.id=i.playlist_id
@@ -31,7 +38,11 @@ def playlist_items(conn: Any, playlist_id: int | None) -> list[dict[str, Any]]:
             f"SELECT {FILM_ITEM_COLUMNS} FROM playlist_items i WHERE i.playlist_id=? ORDER BY i.rank_no",  # nosec B608
             (playlist_id,),
         ).fetchall()
-    return rows_to_dicts(rows)
+    result = rows_to_dicts(rows)
+    if len(_PLAYLIST_ITEMS_CACHE) > 16:
+        _PLAYLIST_ITEMS_CACHE.clear()
+    _PLAYLIST_ITEMS_CACHE[key] = result
+    return [dict(row) for row in result]
 
 
 def film_item(conn: Any, item_id: int, *, with_playlist: bool = False) -> dict[str, Any] | None:
@@ -141,7 +152,14 @@ def save_library_state(
     conn: Any, item_id: int, state: str, emby_item_id: str | None, image_tag: str | None,
     facts: dict[str, Any] | None = None,
 ) -> None:
-    """写入入馆状态。不在馆里时清空画质、体积与版本数；在馆但这次没读到版本（``facts`` 为空）时保留原记录。"""
+    """写入入馆状态。瞬时报错（unknown）不覆盖已入馆状态与元数据；不在馆里时清空画质、体积与版本数。"""
+    if state == "unknown":
+        conn.execute(
+            """UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=?,
+               library_tier=NULL,library_size=NULL,library_copies=NULL WHERE id=? AND library_state!='in_library'""",
+            (state, utc_now(), emby_item_id, image_tag, item_id),
+        )
+        return
     if state == "in_library" and facts is None:
         conn.execute(
             "UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=? WHERE id=?",

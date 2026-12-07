@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import re
@@ -18,11 +17,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from ..config import settings
-from ..database import connect
-from ..domain.titles import (
-    canonical_item_original_title, canonical_item_title, canonical_item_year, normalized_download_name,
-    strict_torrent_matches_item,
-)
+from ..database import connect, db_read_version
+from ..domain.titles import TitleIndex, canonical_item_year, normalized_download_name
 from ..queries import downloads as download_queries
 from ..security import signed_media_url
 from ..state import forget_raw_candidate, raw_candidates
@@ -147,11 +143,7 @@ def _active_search_items(conn: Any, item_ids: set[int]) -> set[int]:
 
 
 def current_candidate_tasks(conn: Any, item_ids: Iterable[int]) -> dict[int, list[int]]:
-    """每部影片当前有效的候选来源任务。
-
-    只看最近一次产生候选的搜索任务，旧任务的候选不再代表当前可选资源；但“重试失败的站点”
-    只重搜失败的影片与站点组合，它的候选要与父任务链合并，否则重试后其他站点的候选会消失。
-    """
+    """每部影片当前有效的候选来源任务（批量单次查询重试链，消除 N+1）。"""
     ids = sorted({to_int(item_id) for item_id in item_ids})
     if not ids:
         return {}
@@ -160,21 +152,39 @@ def current_candidate_tasks(conn: Any, item_ids: Iterable[int]) -> dict[int, lis
             WHERE playlist_item_id IN ({_placeholders(ids)}) GROUP BY playlist_item_id""",  # nosec B608
         ids,
     ).fetchall()
-    tasks: dict[int, Any] = {}
+    if not latest:
+        return {}
+    # 一次性拉取所有 retry 任务映射，避免按任务逐条查库。
+    retry_parents = {
+        int(r[0]): int(r[1])
+        for r in conn.execute("SELECT id, parent_task_id FROM search_tasks WHERE trigger='retry' AND parent_task_id IS NOT NULL").fetchall()
+    }
     chains: dict[int, list[int]] = {}
     for row in latest:
         chain: list[int] = []
-        task_id: int | None = to_int(row["task_id"])
+        task_id: int | None = int(row[1])
         while task_id and task_id not in chain:
             chain.append(task_id)
-            if task_id not in tasks:
-                tasks[task_id] = conn.execute(
-                    "SELECT trigger,parent_task_id FROM search_tasks WHERE id=?", (task_id,),
-                ).fetchone()
-            task = tasks[task_id]
-            task_id = to_int(task["parent_task_id"]) if task and task["trigger"] == "retry" and task["parent_task_id"] else None
-        chains[to_int(row["playlist_item_id"])] = chain
+            task_id = retry_parents.get(task_id)
+        chains[int(row[0])] = chain
     return chains
+
+
+_SIGNALS_CACHE: dict[tuple[Any, ...], _Signals] = {}
+
+
+def _clone_signals(s: _Signals) -> _Signals:
+    return _Signals(
+        active_search=s.active_search,
+        searched=s.searched,
+        upgrade_ready=s.upgrade_ready,
+        upgrade_recent=s.upgrade_recent,
+        eligible=s.eligible,
+        selected=s.selected,
+        submitted=s.submitted,
+        last_submit_failed=s.last_submit_failed,
+        contexts=s.contexts,
+    )
 
 
 def _collect_signals(conn: Any, items: list[dict[str, Any]]) -> _Signals:
@@ -183,6 +193,12 @@ def _collect_signals(conn: Any, items: list[dict[str, Any]]) -> _Signals:
     if not item_ids:
         return signals
     ids = sorted(item_ids)
+    # 读透缓存：绑定精确 SQLite data_version + 写版本号 + 60s 时间窗（覆盖 7 天过期边界）+ 上下文密钥指纹。
+    from ..contexts import _key_id
+    cache_key = (db_read_version(conn), int(time.time() // 60), _key_id(), tuple(ids))
+    cached = _SIGNALS_CACHE.get(cache_key)
+    if cached is not None:
+        return _clone_signals(cached)
     marks = _placeholders(ids)
     signals.active_search = _active_search_items(conn, item_ids)
     meta = {to_int(item["id"]): item for item in items}
@@ -192,56 +208,69 @@ def _collect_signals(conn: Any, items: list[dict[str, Any]]) -> _Signals:
         f"SELECT playlist_item_id, MAX(finished_at) AS finished FROM search_attempts WHERE playlist_item_id IN ({marks}) GROUP BY playlist_item_id",  # nosec B608
         ids,
     ).fetchall():
-        item_id = to_int(row["playlist_item_id"])
-        last_attempt[item_id] = str(row["finished"] or "")
-        # 清除过候选的影片：那之前的寻片不再算“寻过片”，回到“缺片”。
-        if not (meta[item_id].get("candidates_cleared_at") and last_attempt[item_id] <= str(meta[item_id]["candidates_cleared_at"])):
+        item_id = int(row[0])
+        finished = str(row[1] or "")
+        last_attempt[item_id] = finished
+        cleared_at = meta[item_id].get("candidates_cleared_at")
+        if not (cleared_at and finished <= str(cleared_at)):
             signals.searched.add(item_id)
-    for item_id, task_ids in current_candidate_tasks(conn, ids).items():
-        task_marks = _placeholders(task_ids)
-        signals.eligible[item_id] = [
-            str(candidate["id"]) for candidate in conn.execute(
-                f"""SELECT id FROM candidates
-                    WHERE playlist_item_id=? AND task_id IN ({task_marks}) AND eligibility='eligible'""",  # nosec B608
-                (item_id, *task_ids),
-            ).fetchall()
-        ]
+    chains = current_candidate_tasks(conn, ids)
+    if chains:
+        all_task_ids = sorted({tid for tlist in chains.values() for tid in tlist})
+        t_marks = _placeholders(all_task_ids)
+        c_item_ids = list(chains)
+        c_marks = _placeholders(c_item_ids)
+        chain_sets = {iid: set(tlist) for iid, tlist in chains.items()}
+        for iid in chains:
+            signals.eligible[iid] = []
+        for row in conn.execute(
+            f"""SELECT playlist_item_id, task_id, id FROM candidates
+                WHERE playlist_item_id IN ({c_marks}) AND task_id IN ({t_marks}) AND eligibility='eligible'""",  # nosec B608
+            (*c_item_ids, *all_task_ids),
+        ).fetchall():
+            iid = int(row[0])
+            if int(row[1]) in chain_sets[iid]:
+                signals.eligible[iid].append(str(row[2]))
     for row in conn.execute(
         f"""SELECT c.playlist_item_id, c.id FROM selection_items sel JOIN candidates c ON c.id=sel.candidate_id
             WHERE c.playlist_item_id IN ({marks})""",  # nosec B608
         ids,
     ).fetchall():
-        signals.selected.setdefault(to_int(row["playlist_item_id"]), []).append(str(row["id"]))
+        signals.selected.setdefault(int(row[0]), []).append(str(row[1]))
+    # 拆成走 idx_download_history_item 索引的主分支与 NULL 兜底分支，避免 COALESCE 触发全表扫描。
     history_rows = conn.execute(
-        f"""SELECT h.id, h.success, h.submission_hash, h.torrent_name, h.created_at,
-                   COALESCE(h.playlist_item_id, c.playlist_item_id) AS item_id
-            FROM download_history h LEFT JOIN candidates c ON c.id=h.candidate_id
-            WHERE COALESCE(h.playlist_item_id, c.playlist_item_id) IN ({marks})
-            ORDER BY h.id""",  # nosec B608
-        ids,
+        f"""SELECT h.id, h.success, h.submission_hash, h.torrent_name, h.created_at, h.playlist_item_id AS item_id
+            FROM download_history h WHERE h.playlist_item_id IN ({marks})
+            UNION ALL
+            SELECT h.id, h.success, h.submission_hash, h.torrent_name, h.created_at, c.playlist_item_id AS item_id
+            FROM download_history h JOIN candidates c ON c.id=h.candidate_id
+            WHERE h.playlist_item_id IS NULL AND c.playlist_item_id IN ({marks})
+            ORDER BY id""",  # nosec B608
+        (*ids, *ids),
     ).fetchall()
     latest_by_item: dict[int, bool] = {}
     failed_at: dict[int, tuple[int, str]] = {}
     for row in history_rows:
-        item_id = to_int(row["item_id"])
+        item_id = int(row["item_id"])
         latest_by_item[item_id] = bool(row["success"])
         if row["success"]:
             signals.submitted.setdefault(item_id, []).append(dict(row))
         else:
-            failed_at[item_id] = (to_int(row["id"]), str(row["created_at"] or ""))
+            failed_at[item_id] = (int(row["id"]), str(row["created_at"] or ""))
     signals.last_submit_failed = {
         item_id for item_id, success in latest_by_item.items()
-        # 最近一次提交是失败，且没被忽略、之后也没有新的寻片（重新寻片后要重新选定、重新提交，旧失败作废）。
         if not success
         and failed_at[item_id][0] > to_int(meta[item_id].get("failure_dismissed_id") if item_id in meta else 0)
         and not (last_attempt.get(item_id, "") > failed_at[item_id][1])
     }
     signals.upgrade_ready = upgrade_queries.ready_item_ids(conn, ids)
     signals.upgrade_recent = upgrade_queries.recently_searched_ids(conn)
-    signals.contexts = raw_candidates.available(
-        sorted({candidate for ids in (*signals.eligible.values(), *signals.selected.values()) for candidate in ids})
-    )
-    return signals
+    cand_ids = sorted({cid for cids in (*signals.eligible.values(), *signals.selected.values()) for cid in cids})
+    signals.contexts = raw_candidates.available(cand_ids, conn=conn) if cand_ids else set()
+    if len(_SIGNALS_CACHE) > 16:
+        _SIGNALS_CACHE.clear()
+    _SIGNALS_CACHE[cache_key] = signals
+    return _clone_signals(signals)
 
 
 # 手动添加的种子下完并整理后会一直在 Transmission 里做种；超过这个天数仍不见入馆的，不再当作“等待入馆”。
@@ -292,16 +321,15 @@ def _match_key(name: str, item: dict[str, Any]) -> tuple[str, int, int]:
 
 
 def _external_matches(
-    torrent: dict[str, Any], entry: dict[str, Any] | None, items: list[dict[str, Any]], by_tmdb: dict[int, list[int]],
+    torrent: dict[str, Any], entry: dict[str, Any] | None, title_index: TitleIndex, by_tmdb: dict[int, list[int]],
 ) -> list[int]:
-    """一个种子对应片单里的哪些影片：先看识别出的 TMDB 编号，识别不出时按片名与年份，且只认唯一的一部。"""
+    """一个种子对应片单里的哪些影片：先看识别出的 TMDB 编号，识别不出时经倒排索引按片名与年份匹配，且只认唯一的一部。"""
     name = str(torrent.get("name") or "")
     if entry and entry.get("media_type") == "tv" or looks_like_series(name):
-        return []  # 剧集不是片单里的影片；它的 TMDB 编号与电影的编号重号，不能拿来对影片
+        return []
     if entry and entry.get("tmdb_id"):
-        # 只有确认是电影的编号才可信；类型未知（还没识别出）时先不对，等识别出类型后再对。
         return by_tmdb.get(to_int(entry["tmdb_id"]), []) if entry.get("media_type") == "movie" else []
-    found = [item for item in items if _name_matches.get(_match_key(name, item))]
+    found = title_index.match_strict(name)
     if len({to_int(item.get("tmdb_id")) or to_int(item["id"]) for item in found}) != 1:
         return []
     return [to_int(item["id"]) for item in found]
@@ -324,31 +352,22 @@ async def _attach_external(
         media = download_queries.torrent_media(conn, [_torrent_hash(torrent) for torrent in unknown])
     cutoff = time.time() - EXTERNAL_FINISHED_DAYS * 86400
     best: dict[int, dict[str, Any]] = {}
-    running: dict[int, list[dict[str, Any]]] = {}  # 每部影片全部未下完的外部种子
-    pending = {
-        _match_key(name, item): (name, item)
-        for torrent in unknown
-        if not (entry := media.get(_torrent_hash(torrent))) or not entry.get("tmdb_id")
-        if not looks_like_series(torrent.get("name"))
-        if _unfinished(torrent) or to_int(torrent.get("addedDate")) >= cutoff
-        for name in [str(torrent.get("name") or "")]
-        for item in items
-        if _match_key(name, item) not in _name_matches
-    }
-    if pending:
-        keys = list(pending)
-        results = await asyncio.to_thread(lambda: [strict_torrent_matches_item(pending[key][1], pending[key][0]) for key in keys])
-        if len(_name_matches) + len(keys) > _NAME_MATCH_LIMIT:
-            _name_matches.clear()
-        _name_matches.update(zip(keys, results))
+    running: dict[int, list[dict[str, Any]]] = {}
+    title_index: TitleIndex | None = None
     for torrent in unknown:
         if not _unfinished(torrent) and to_int(torrent.get("addedDate")) < cutoff:
             continue
-        for item_id in _external_matches(torrent, media.get(_torrent_hash(torrent)), items, by_tmdb):
+        entry = media.get(_torrent_hash(torrent))
+        if (not entry or not entry.get("tmdb_id")) and title_index is None:
+            title_index = TitleIndex(items)
+        matched_ids = _external_matches(torrent, entry, title_index, by_tmdb) if title_index is not None else (
+            [] if (entry and entry.get("media_type") == "tv" or looks_like_series(torrent.get("name")))
+            else (by_tmdb.get(to_int(entry["tmdb_id"]), []) if (entry and entry.get("media_type") == "movie") else [])
+        )
+        for item_id in matched_ids:
             if _unfinished(torrent):
                 running.setdefault(item_id, []).append(torrent)
             current = best.get(item_id)
-            # 同一部影片有多个种子时，优先未下完的，其次最近加入的。
             rank = (_unfinished(torrent), to_int(torrent.get("addedDate")))
             if current is None or rank > (_unfinished(current), to_int(current.get("addedDate"))):
                 best[item_id] = torrent
@@ -357,7 +376,6 @@ async def _attach_external(
     for item_id, torrent in best.items():
         signals.external.add(item_id)
         if item_id in running:
-            # 同一部影片可能有多个下载：全部记下，才能判断“有没停滞的在进行”，也才能找出被取代的停滞旧任务。
             for active in running[item_id]:
                 _note_active(signals, item_id, active)
         elif _torrent_hash(torrent) in failures:
@@ -383,8 +401,8 @@ def _resolve(item: dict[str, Any], signals: _Signals) -> tuple[str, list[str], s
                 marks.append("upgradable")
         return "in_library", marks, None
     if item_id in signals.submitted or item_id in signals.external:
-        if item_id not in signals.submitted:
-            # 已有下载在进行（手动添加的），之前那次提交失败不再是待处理的问题。
+        if item_id in signals.external:
+            # 已有外部下载在进行（手动添加的），之前那次提交失败不再是待处理的问题（CONTEXT.md L19）。
             issues = [issue for issue in issues if issue != "submit_failed"]
         if item_id in signals.downloading_active:
             state = signals.transfer_states.get(item_id, "downloading")
@@ -457,34 +475,63 @@ def poster_url(item: dict[str, Any]) -> str | None:
     return None
 
 
-def film_summary(item: dict[str, Any], status: str, issues: list[str], transfer: str | None) -> dict[str, Any]:
+def _sign_media(path: str, has_token: bool) -> str:
+    return signed_media_url(path) if has_token else path
+
+
+def film_summary(item: dict[str, Any], status: str, issues: list[str], transfer: str | None, *, _env: tuple[bool, bool, bool] | None = None) -> dict[str, Any]:
+    iid = item["id"]
+    if type(iid) is not int:
+        iid = to_int(iid)
+    pid = item["playlist_id"]
+    if type(pid) is not int:
+        pid = to_int(pid)
+    if _env is None:
+        purl = poster_url(item)
+    else:
+        has_fanart, has_tmdb, has_token = _env
+        fanart = item.get("fanart_poster_url")
+        if has_fanart and item.get("tmdb_id") and fanart != "":
+            purl = _sign_media(f"/api/playlist-items/{iid}/fanart-poster?v={fanart_version(fanart)}", has_token)
+        elif item.get("emby_item_id") and item.get("emby_image_tag"):
+            purl = _sign_media(f"/api/playlist-items/{iid}/poster?tag={item['emby_image_tag']}", has_token)
+        elif has_tmdb and item.get("tmdb_id") and item.get("tmdb_poster_path") != "":
+            purl = _sign_media(f"/api/playlist-items/{iid}/tmdb-poster", has_token)
+        else:
+            purl = None
+    watched = item.get("watched")
     return {
-        "id": to_int(item["id"]),
-        "playlist_id": to_int(item["playlist_id"]),
+        "id": iid,
+        "playlist_id": pid,
         "rank_no": item.get("rank_no"),
-        "title": canonical_item_title(item),
-        "original_title": canonical_item_original_title(item),
+        "title": item["tmdb_title"] or item["chinese_title"] or item["original_title"],
+        "original_title": item["tmdb_original_title"] or item["original_title"],
         "year": canonical_item_year(item),
         "tmdb_id": item.get("tmdb_id"),
         "imdb_id": item.get("tmdb_imdb_id") or item.get("imdb_id"),
         "library_state": item.get("library_state"),
         "library_tier": item.get("library_tier"),
-        "watched": None if item.get("watched") is None else bool(item["watched"]),
+        "watched": None if watched is None else bool(watched),
         "status": status,
         "status_label": FILM_STATUS_LABELS[status],
         "issues": issues,
-        "issue_labels": [FILM_ISSUE_LABELS[issue] for issue in issues],
+        "issue_labels": [FILM_ISSUE_LABELS[issue] for issue in issues] if issues else [],
         "transfer": transfer,
-        "poster_url": poster_url(item),
+        "poster_url": purl,
     }
 
 
 async def project_films(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Compute the unified status for a batch of playlist items."""
+    if not items:
+        return []
+    import os
+
     with connect() as conn:
         signals = _collect_signals(conn, items)
     await _attach_transmission(signals, {to_int(item["id"]): item for item in items})
-    return [film_summary(item, *_resolve(item, signals)) for item in items]
+    env = (bool(settings.fanart_api_key), bool(settings.tmdb_api_key), bool(os.getenv("AUTOLIST_ACCESS_TOKEN", "").strip()))
+    return [film_summary(item, *_resolve(item, signals), _env=env) for item in items]
 
 
 def items_with_usable_candidates(items: list[dict[str, Any]]) -> set[int]:
@@ -528,17 +575,30 @@ async def replaced_stalled_torrents(items: list[dict[str, Any]], live: list[dict
 
 def status_counts(films: list[dict[str, Any]]) -> dict[str, int]:
     counts = {status: 0 for status in FILM_STATUSES}
-    for film in films:
-        counts[film["status"]] += 1
     counts["all"] = len(films)
     for issue in FILM_ISSUE_LABELS:
-        counts[f"issue:{issue}"] = sum(1 for film in films if issue in film["issues"])
-    in_library = [film for film in films if film["status"] == "in_library"]
+        counts[f"issue:{issue}"] = 0
     for tier in QUALITY_TIERS:
-        counts[f"tier:{tier}"] = sum(1 for film in in_library if film.get("library_tier") == tier)
-    counts["tier:unknown"] = sum(1 for film in in_library if not film.get("library_tier"))
-    counts["watch:watched"] = sum(1 for film in films if film.get("watched") is True)
-    counts["watch:unwatched"] = sum(1 for film in films if film.get("watched") is False)
+        counts[f"tier:{tier}"] = 0
+    counts["tier:unknown"] = 0
+    counts["watch:watched"] = 0
+    counts["watch:unwatched"] = 0
+    valid_tiers = set(QUALITY_TIERS)
+    for film in films:
+        st = film["status"]
+        counts[st] += 1
+        for issue in film["issues"]:
+            k = f"issue:{issue}"
+            if k in counts:
+                counts[k] += 1
+        if st == "in_library":
+            tier = film.get("library_tier")
+            counts[f"tier:{tier}" if tier in valid_tiers else "tier:unknown"] += 1
+        w = film.get("watched")
+        if w is True:
+            counts["watch:watched"] += 1
+        elif w is False:
+            counts["watch:unwatched"] += 1
     return counts
 
 
@@ -546,10 +606,10 @@ def matches_query(film: dict[str, Any], query: str) -> bool:
     needle = query.strip().casefold()
     if not needle:
         return True
-    haystack = " ".join(
-        str(value or "") for value in (film["title"], film["original_title"], film["imdb_id"], film["year"], film["rank_no"])
-    ).casefold()
-    return needle in haystack
+    for value in (film["title"], film["original_title"], film["imdb_id"], film["year"], film["rank_no"]):
+        if value is not None and needle in str(value).casefold():
+            return True
+    return False
 
 
 def reidentify_item(item_id: int, media: dict[str, Any], fallback_imdb: str | None = None) -> None:
@@ -563,7 +623,7 @@ def reidentify_item(item_id: int, media: dict[str, Any], fallback_imdb: str | No
     values = tmdb_item_values(media, fallback_imdb)
     with connect() as conn:
         old = conn.execute("SELECT tmdb_id FROM playlist_items WHERE id=?", (item_id,)).fetchone()
-        changed = bool(old and old["tmdb_id"] is not None and to_int(old["tmdb_id"]) != to_int(values[0]))
+        changed = bool(old and to_int(old["tmdb_id"]) != to_int(values[0]))
         conn.execute(
             """UPDATE playlist_items
                SET tmdb_id=?,tmdb_title=?,tmdb_original_title=?,tmdb_year=?,tmdb_imdb_id=?,tmdb_checked_at=?,

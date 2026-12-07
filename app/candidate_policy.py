@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 from .util import to_int
@@ -12,9 +13,8 @@ from .util import to_int
 # groups are evaluated before broader site-family expressions.
 
 def _has_uneven_alternation(rule: str) -> bool:
-    """交替式指数回溯检测（审计 2-3 残余）：``(a|aa)+b`` 族无法被嵌套量词
-    规则识别。组后带量词且组内交替分支长度不一致时，失败路径呈指数级
-    回溯；等长分支（如 ``(?:AB|CD)+``）保持线性，仍允许。
+    """交替式指数回溯检测：组后带量词且组内存在交替分支时，若分支长度不等、含通配/字符类或前缀重叠，
+    失败路径呈指数级回溯；互不相交的等长字面量分支（如 ``(?:AB|CD)+``）保持线性，仍允许。
     """
     stack: list[int] = []
     for index, char in enumerate(rule):
@@ -27,9 +27,15 @@ def _has_uneven_alternation(rule: str) -> bool:
             if after in ("*", "+", "{"):
                 if inner.startswith("?:"):
                     inner = inner[2:]
-                branches = [len(branch) for branch in inner.split("|")]
-                if len(set(branches)) > 1:
-                    return True
+                if "|" in inner:
+                    parts = inner.split("|")
+                    if len({len(p) for p in parts}) > 1:
+                        return True
+                    # 含通配符/字符类/转义类的等长交替（如 (?:a.|.a)+）同样存在歧义指数回溯
+                    if any(ch in p for p in parts for ch in (".", "[", "\\", "?")):
+                        return True
+                    if len({p.casefold() for p in parts}) < len(parts):
+                        return True
     return False
 
 NESTED_QUANTIFIER = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]")
@@ -180,14 +186,25 @@ DEFAULT_POLICY: dict[str, Any] = {
 }
 
 
+_BLOCKED_OVERRIDE_MARKERS = ("片名不匹配", "IMDb 编号不匹配", "0 人做种", "已被站点删除", "冒用组名", "不高于现有")
+
+
+@lru_cache(maxsize=256)
+def _exclusion_overridable_str(text: str) -> bool:
+    if not text:
+        return False
+    for marker in _BLOCKED_OVERRIDE_MARKERS:
+        if marker in text:
+            return False
+    return True
+
+
 def exclusion_overridable(reason: Any) -> bool:
     """被排除的原因里，哪些允许人工放行：只是不符合入馆标准（格式、制作组、编码组合……）的可以；
     资源其实是别的影片、没有做种者、已被站点删除、疑似冒用组名这几类不能放行。"""
-    text = str(reason or "")
-    if not text:
+    if not reason:
         return False
-    blocked = ("片名不匹配", "IMDb 编号不匹配", "0 人做种", "已被站点删除", "冒用组名", "不高于现有")
-    return not any(marker in text for marker in blocked)
+    return _exclusion_overridable_str(reason if type(reason) is str else str(reason))
 
 
 def short_exclusion_reason(reason: Any) -> str:
@@ -281,28 +298,146 @@ def release_group_catalog(policy: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def match_release_group(title: str, policy: dict[str, Any]) -> str | None:
-    # 先剥掉 @站点名 后缀（如 Fury@HDSky / SPM@HDSky），站点名不能参与组名识别，
-    # 否则 HDSky 会先命中 HDS 规则，把其他组的发布误判为 HDS 正规组。
-    wrapped = re.sub(r"@[A-Za-z0-9._-]+", " ", f" {title} ")
-    left = r"(?<=[\-@\[￡【&._\s])"
-    right = r"(?=$|[@.\s\]\[】&/_-])"
-    for name, pattern in BUILTIN_RELEASE_GROUP_RULES:
-        if re.search(f"{left}(?:{pattern}){right}", wrapped, re.I):
-            return name.upper()
-    for pattern in merge_custom_rules(policy.get("custom_release_groups", [])):
-        match = re.search(f"{left}(?:{pattern}){right}", wrapped, re.I)
-        if match:
-            return str(match.group(0)).upper()
+_AT_SITE_RE = re.compile(r"@[A-Za-z0-9._-]+")
+_LEFT_BOUND = r"(?<=[\-@\[￡【&._\s])"
+_RIGHT_BOUND = r"(?=$|[@.\s\]\[】&/_-])"
+_DELIM_TO_SPACE = str.maketrans({ch: " " for ch in "-@[￡【&._\t\r\n]/】"})
+
+
+def _expand_group_pattern(pat: str) -> list[str]:
+    def split_top(s: str) -> list[str]:
+        parts, depth, cur = [], 0, []
+        for ch in s:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "|" and depth == 0:
+                parts.append("".join(cur))
+                cur = []
+                continue
+            cur.append(ch)
+        parts.append("".join(cur))
+        return parts
+
+    alts = split_top(pat)
+    if len(alts) > 1:
+        out: list[str] = []
+        for a in alts:
+            out.extend(_expand_group_pattern(a))
+        return out
+    idx = pat.find("(?:")
+    if idx == -1:
+        return [pat]
+    depth = 0
+    for j in range(idx, len(pat)):
+        if pat[j] == "(":
+            depth += 1
+        elif pat[j] == ")":
+            depth -= 1
+            if depth == 0:
+                prefix, inner, suffix = pat[:idx], pat[idx + 3:j], pat[j + 1:]
+                return [prefix + m + r for m in _expand_group_pattern(inner) for r in _expand_group_pattern(suffix)]
+    return [pat]
+
+
+_GROUP_EXACT_MAP: dict[str, tuple[int, str]] = {}
+_GROUP_MULTI_TOKENS: tuple[tuple[int, str, str], ...] = ()
+_multi_acc: list[tuple[int, str, str]] = []
+_delim_set = set("-@[￡【&._ \t\r\n]/】")
+for _rank, (_gname, _gpat) in enumerate(BUILTIN_RELEASE_GROUP_RULES):
+    _up = _gname.upper()
+    for _form in _expand_group_pattern(_gpat):
+        if any(c in _delim_set for c in _form):
+            if _up != "TLF":  # TLF 变体尾词本身就是 tlf，已由单词表以同优先级命中
+                _multi_acc.append((_rank, _up, _form.lower()))
+        else:
+            _GROUP_EXACT_MAP.setdefault(_form.lower(), (_rank, _up))
+_GROUP_MULTI_TOKENS = tuple(_multi_acc)
+_CUSTOM_GROUP_CACHE: dict[tuple[str, ...], re.Pattern[str] | None] = {}
+
+
+def _compiled_custom_group(rules: tuple[str, ...]) -> re.Pattern[str] | None:
+    if not rules:
+        return None
+    cached = _CUSTOM_GROUP_CACHE.get(rules)
+    if cached is not None:
+        return cached
+    pat = re.compile(f"{_LEFT_BOUND}(?:{'|'.join(f'({r})' for r in rules)}){_RIGHT_BOUND}", re.I)
+    if len(_CUSTOM_GROUP_CACHE) > 64:
+        _CUSTOM_GROUP_CACHE.clear()
+    _CUSTOM_GROUP_CACHE[rules] = pat
+    return pat
+
+
+def match_release_group(title: str, policy: dict[str, Any], _custom_re: re.Pattern[str] | None = None, _has_custom: bool | None = None) -> str | None:
+    # 先剥掉 @站点名 后缀（如 Fury@HDSky / SPM@HDSky），站点名不能参与组名识别。
+    cleaned = _AT_SITE_RE.sub(" ", title) if "@" in title else title
+    lower = cleaned.lower()
+    best_rank = 10**9
+    best_name: str | None = None
+    gmap = _GROUP_EXACT_MAP
+    for tok in lower.translate(_DELIM_TO_SPACE).split():
+        hit = gmap.get(tok)
+        if hit is not None and hit[0] < best_rank:
+            best_rank, best_name = hit
+            if best_rank == 0:
+                return best_name
+    if "raws" in lower or "kissaten" in lower:
+        for rank, name, phrase in _GROUP_MULTI_TOKENS:
+            if rank < best_rank and phrase in lower:
+                best_rank, best_name = rank, name
+    if best_name is not None:
+        return best_name
+    if _has_custom is False:
+        return None
+    custom_re = _custom_re
+    if custom_re is None:
+        custom_rules = tuple(merge_custom_rules(policy.get("custom_release_groups", [])))
+        custom_re = _compiled_custom_group(custom_rules)
+    if custom_re is not None:
+        wrapped = f" {cleaned} "
+        best_match: re.Match[str] | None = None
+        best_c = 10**9
+        for m in custom_re.finditer(wrapped):
+            idx = m.lastindex
+            if idx is not None and idx < best_c:
+                best_c = idx
+                best_match = m
+        if best_match is not None:
+            return str(best_match.group(0)).upper()
     return None
 
 
 # 只认 2160p / 1080i 这类写法；“4K REMASTERED”之类的说明不算分辨率。
 MULTI_RESOLUTION = re.compile(r"(?<![0-9])(2160|1440|1080|720|576|480)[PI](?![0-9A-Z])", re.I)
+_RE_4K = re.compile(r"(?:^|\W)4K(?:$|\W)")
+_RE_AVC = re.compile(r"(?:^|[ ._-])AVC(?:$|[ ._-])")
+_RE_WEBDL = re.compile(r"WEB[ ._-]?DL")
+_RE_WEBRIP = re.compile(r"WEB[ ._-]?RIP")
+_RE_RAW_CODEC = re.compile(r"(?:^|[ ._-])(?:AVC|MPEG[ ._-]?2)(?:$|[ ._-])")
+_RE_REENCODE = re.compile(r"(?:^|[ ._-])RE(?:-|_)?ENCODE(?:$|[ ._-])")
+_HARD_CHECKS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    ("diy", "包含 DIY", re.compile(r"DIY")),
+    ("remux", "包含 REMUX", re.compile(r"(?:^|[ ._-])REMUX(?:$|[ ._-])")),
+    ("webdl", "WEB-DL / WEBDL 不在电影策略范围", _RE_WEBDL),
+    ("webrip", "WEBRip 不在电影策略范围", _RE_WEBRIP),
+    ("bdmv", "检测到 BDMV 原盘结构", re.compile(r"(?:^|[ ._-])BDMV(?:$|[ ._-])")),
+    ("iso", "检测到 ISO 原盘镜像", re.compile(r"(?:^|[ ._-])ISO(?:$|[ ._-])")),
+    ("complete_bluray", "检测到 COMPLETE BLU-RAY", re.compile(r"COMPLETE[ ._-]+BLU[ ._-]?RAY")),
+    ("full_bluray", "检测到 FULL BLU-RAY", re.compile(r"FULL[ ._-]+BLU[ ._-]?RAY")),
+)
+_ALL_HARD_DEFAULT_RE = re.compile(
+    r"(DIY)|((?:^|[ ._-])REMUX(?:$|[ ._-]))|(WEB[ ._-]?DL)|(WEB[ ._-]?RIP)|"
+    r"((?:^|[ ._-])BDMV(?:$|[ ._-]))|((?:^|[ ._-])ISO(?:$|[ ._-]))|"
+    r"(COMPLETE[ ._-]+BLU[ ._-]?RAY)|(FULL[ ._-]+BLU[ ._-]?RAY)"
+)
+_ALL_HARD_REASONS: tuple[str, ...] = tuple(reason for _, reason, _ in _HARD_CHECKS)
+_ALL_HARD_IDS: frozenset[str] = frozenset(item["id"] for item in DEFAULT_HARD_EXCLUSIONS)
 
 
 def parse_resolution(upper: str) -> str:
-    if "2160P" in upper or re.search(r"(?:^|\W)4K(?:$|\W)", upper):
+    if "2160P" in upper or ("4K" in upper and _RE_4K.search(upper)):
         return "2160p"
     if "1080P" in upper or "1080I" in upper:
         return "1080p"
@@ -312,12 +447,12 @@ def parse_resolution(upper: str) -> str:
 
 
 def parse_codec(upper: str) -> str:
-    if any(marker in upper for marker in ("X265", "H.265", "H265", "HEVC")):
+    if "X265" in upper or "H.265" in upper or "H265" in upper or "HEVC" in upper:
         return "x265"
-    if any(marker in upper for marker in ("X264", "H.264", "H264")):
+    if "X264" in upper or "H.264" in upper or "H264" in upper:
         return "x264"
     # Bare AVC is kept as x264 metadata, but raw-disc detection can still reject it.
-    if re.search(r"(?:^|[ ._-])AVC(?:$|[ ._-])", upper):
+    if "AVC" in upper and _RE_AVC.search(upper):
         return "x264"
     return "其他"
 
@@ -325,98 +460,160 @@ def parse_codec(upper: str) -> str:
 def parse_source(upper: str) -> str:
     if "REMUX" in upper:
         return "REMUX"
-    if re.search(r"WEB[ ._-]?DL", upper):
-        return "WEB-DL"
-    if re.search(r"WEB[ ._-]?RIP", upper):
-        return "WEBRIP"
+    if "WEB" in upper:
+        if _RE_WEBDL.search(upper):
+            return "WEB-DL"
+        if _RE_WEBRIP.search(upper):
+            return "WEBRIP"
     if "BLURAY" in upper or "BLU-RAY" in upper or "BDRIP" in upper:
         return "BLURAY"
     return "其他"
 
 
-def hard_exclusion_reason(title: str, policy: dict[str, Any]) -> str | None:
-    upper = title.upper()
-    enabled = {item["id"] for item in policy.get("hard_exclusions", []) if item.get("enabled")}
-    checks = (
-        ("diy", "包含 DIY", r"DIY"),
-        ("remux", "包含 REMUX", r"(?:^|[ ._-])REMUX(?:$|[ ._-])"),
-        ("webdl", "WEB-DL / WEBDL 不在电影策略范围", r"WEB[ ._-]?DL"),
-        ("webrip", "WEBRip 不在电影策略范围", r"WEB[ ._-]?RIP"),
-        ("bdmv", "检测到 BDMV 原盘结构", r"(?:^|[ ._-])BDMV(?:$|[ ._-])"),
-        ("iso", "检测到 ISO 原盘镜像", r"(?:^|[ ._-])ISO(?:$|[ ._-])"),
-        ("complete_bluray", "检测到 COMPLETE BLU-RAY", r"COMPLETE[ ._-]+BLU[ ._-]?RAY"),
-        ("full_bluray", "检测到 FULL BLU-RAY", r"FULL[ ._-]+BLU[ ._-]?RAY"),
-    )
-    for rule_id, reason, pattern in checks:
-        if rule_id in enabled and re.search(pattern, upper, re.I):
-            return reason
-    if "raw_disc" in enabled:
-        is_bluray = "BLURAY" in upper or "BLU-RAY" in upper or "UHD BD" in upper
-        has_raw_codec = bool(re.search(r"(?:^|[ ._-])(?:AVC|MPEG[ ._-]?2)(?:$|[ ._-])", upper))
-        has_encode_marker = any(marker in upper for marker in ("X264", "X265", "H264", "H265", "H.264", "H.265", "HEVC"))
-        # BDrip/重编码标记放行：只有无编码标记的完整原盘结构才判为原盘。
-        is_bdrip = "BDRIP" in upper or bool(re.search(r"(?:^|[ ._-])RE(?:-|_)?ENCODE(?:$|[ ._-])", upper))
-        if is_bluray and has_raw_codec and not has_encode_marker and not is_bdrip:
-            return "检测到 AVC / MPEG-2 完整蓝光原盘结构"
+def _hard_exclusion_upper(upper: str, enabled: frozenset[str]) -> str | None:
+    if enabled == _ALL_HARD_IDS:
+        # 纯 C 子串快检：95%+ 常规压制标题不含任何硬排除词，零正则调用。
+        if (
+            "DIY" in upper or "REMUX" in upper or "WEB" in upper
+            or "BDMV" in upper or "ISO" in upper or "COMPLETE" in upper or "FULL" in upper
+        ):
+            m = _ALL_HARD_DEFAULT_RE.search(upper)
+            if m is not None and m.lastindex is not None:
+                return _ALL_HARD_REASONS[m.lastindex - 1]
+    else:
+        for rule_id, reason, pattern in _HARD_CHECKS:
+            if rule_id in enabled and pattern.search(upper):
+                return reason
+    if "raw_disc" in enabled and ("AVC" in upper or "MPEG" in upper):
+        if ("BLURAY" in upper or "BLU-RAY" in upper or "UHD BD" in upper) and _RE_RAW_CODEC.search(upper):
+            if not ("X264" in upper or "X265" in upper or "H264" in upper or "H265" in upper or "H.264" in upper or "H.265" in upper or "HEVC" in upper):
+                if "BDRIP" not in upper and not _RE_REENCODE.search(upper):
+                    return "检测到 AVC / MPEG-2 完整蓝光原盘结构"
     return None
 
 
+def hard_exclusion_reason(title: str, policy: dict[str, Any]) -> str | None:
+    enabled = frozenset(item["id"] for item in policy.get("hard_exclusions", []) if item.get("enabled"))
+    return _hard_exclusion_upper(title.upper(), enabled)
+
+
+class _CompiledPolicy:
+    __slots__ = ("policy", "enabled_exclusions", "profile_map", "res_rank", "custom_re", "has_custom")
+
+    def __init__(self, policy: dict[str, Any]) -> None:
+        self.policy = policy
+        self.enabled_exclusions = frozenset(item["id"] for item in policy["hard_exclusions"] if item.get("enabled"))
+        pmap: dict[tuple[str, str], dict[str, Any]] = {}
+        for item in policy["profiles"]:
+            if not item["enabled"]:
+                continue
+            for c in item["codecs"]:
+                for g in item["groups"]:
+                    pmap.setdefault((c, g), item)
+        self.profile_map = pmap
+        self.res_rank = {res: idx for idx, res in enumerate(policy["resolution_order"])}
+        custom = tuple(policy["custom_release_groups"])
+        self.has_custom = bool(custom)
+        self.custom_re = _compiled_custom_group(custom) if custom else None
+
+
+_DEFAULT_COMPILED = _CompiledPolicy(normalized_policy(DEFAULT_POLICY))
+_POLICY_CACHE: dict[str, _CompiledPolicy] = {}
+
+
+def _compile_policy(policy_value: Any) -> _CompiledPolicy:
+    if policy_value is DEFAULT_POLICY or policy_value is None:
+        return _DEFAULT_COMPILED
+    try:
+        key = repr(policy_value)
+    except Exception:
+        return _CompiledPolicy(normalized_policy(policy_value))
+    cached = _POLICY_CACHE.get(key)
+    if cached is not None:
+        return cached
+    compiled = _CompiledPolicy(normalized_policy(policy_value))
+    if len(_POLICY_CACHE) > 32:
+        _POLICY_CACHE.clear()
+    _POLICY_CACHE[key] = compiled
+    return compiled
+
+
 def analyze(title: str, index: int, policy_value: Any, torrent: dict[str, Any] | None = None) -> dict[str, Any]:
-    policy = normalized_policy(policy_value)
-    torrent = torrent or {}
+    cp = _compile_policy(policy_value)
     upper = title.upper()
     resolution = parse_resolution(upper)
     codec = parse_codec(upper)
     source = parse_source(upper)
-    group = match_release_group(title, policy)
-    exclusion = hard_exclusion_reason(title, policy)
+    group = match_release_group(title, cp.policy, cp.custom_re, cp.has_custom)
+    exclusion = _hard_exclusion_upper(upper, cp.enabled_exclusions)
     # 同时打包多个分辨率（如 2160p&1080p）体积翻倍且多半是原盘合集，不作为单一资源入馆。
-    if not exclusion and len(set(MULTI_RESOLUTION.findall(title))) >= 2:
+    if not exclusion and (
+        ("2160" in upper) + ("1080" in upper) + ("720" in upper) + ("1440" in upper) + ("576" in upper) + ("480" in upper)
+    ) >= 2 and len(set(MULTI_RESOLUTION.findall(upper))) >= 2:
         exclusion = "同时包含多个分辨率版本"
-    seeders = to_int(torrent.get("seeders") or torrent.get("seeder"))
-    # 0 人做种的资源无法实际下载，直接排除（仅在实际搜索/试算携带种子数据时生效）。
-    if torrent and not exclusion and seeders == 0:
-        exclusion = "0 人做种，无法下载"
-    # 组名与知名压制组的惯例编码不符时判定为冒用组名（Fury=x265、SPM=x264）。
-    if not exclusion and group and KNOWN_GROUP_CODECS.get(group) and codec != KNOWN_GROUP_CODECS[group]:
-        exclusion = f"{group} 组为 {KNOWN_GROUP_CODECS[group]} 编码，疑似冒用组名"
-    profile = next((item for item in policy["profiles"] if item["enabled"] and codec in item["codecs"] and group in item["groups"]), None)
-    eligible = exclusion is None and profile is not None
-    if not exclusion and not group:
-        exclusion = "制作组未识别"
-    elif not exclusion and not profile:
-        exclusion = f"{codec} 与 {group or '未知制作组'} 不在允许组合中"
-
-    volume = torrent.get("volume_factor", 1)
-    try:
-        volume = float(volume)
-    except (TypeError, ValueError):
+    if torrent:
+        raw_seeders = torrent.get("seeders")
+        if not raw_seeders:
+            raw_seeders = torrent.get("seeder")
+        seeders = raw_seeders if type(raw_seeders) is int else to_int(raw_seeders)
+        if not exclusion and seeders == 0:
+            exclusion = "0 人做种，无法下载"
+        volume_raw = torrent.get("volume_factor", 1.0)
+        if type(volume_raw) is float or type(volume_raw) is int:
+            volume = float(volume_raw)
+        else:
+            try:
+                volume = float(volume_raw)
+            except (TypeError, ValueError):
+                volume = 1.0
+        sp_raw = torrent.get("_site_priority")
+        site_priority = sp_raw if type(sp_raw) is int else to_int(sp_raw, 100)
+        if site_priority < 1:
+            site_priority = 1
+        elif site_priority > 999:
+            site_priority = 999
+    else:
+        seeders = 0
         volume = 1.0
-    site_priority = max(1, min(to_int(torrent.get("_site_priority"), 100), 999))
-    resolution_rank = policy["resolution_order"].index(resolution) if resolution in policy["resolution_order"] else 9
-    profile_tier = to_int(profile["tier"], 9) if profile else 9
-    # Deterministic priority: profile -> site -> resolution -> promotion -> seeders -> source order.
-    # Free/discount is a continuous weight: 0.0 (free) ranks first, 1.0 (full price) last.
-    # 同一档位、站点与分辨率下，免费 / 折扣的排在前面（下载量更省）；做种太少（不足 3 人）的不享受这个优先。
+        site_priority = 100
+    # 组名与知名压制组的惯例编码不符时判定为冒用组名（Fury=x265、SPM=x264）。
+    if not exclusion and group:
+        expected_codec = KNOWN_GROUP_CODECS.get(group)
+        if expected_codec and codec != expected_codec:
+            exclusion = f"{group} 组为 {expected_codec} 编码，疑似冒用组名"
+    profile = cp.profile_map.get((codec, group)) if group else None
+    eligible = exclusion is None and profile is not None
+    if not exclusion:
+        if not group:
+            exclusion = "制作组未识别"
+        elif profile is None:
+            exclusion = f"{codec} 与 {group} 不在允许组合中"
+
+    resolution_rank = cp.res_rank.get(resolution, 9)
+    profile_tier = profile["tier"] if profile else 9
+    # Strict non-overlapping lexicographic bases:
+    # eligible(1e16) > tier(1e14) > site(1e11) > res(1e10) > promo(1e8) > seeders(1e4) > index(1)
     promotion_rank = max(0, min(10, round(volume * 10))) if seeders >= 3 else 10
+    seeder_part = 9999 - (seeders if seeders < 9999 else 9999)
+    idx_part = index if 0 <= index <= 9999 else (0 if index < 0 else 9999)
     ranking = (
-        (0 if eligible else 1) * 10**14
-        + profile_tier * 10**12
-        + site_priority * 10**8
-        + resolution_rank * 10**6
-        + promotion_rank * 10**4
-        + max(0, 9999 - min(seeders, 9999))
-        + index
+        (0 if eligible else 10**16)
+        + profile_tier * 10**14
+        + site_priority * 10**11
+        + resolution_rank * 10**10
+        + promotion_rank * 10**8
+        + seeder_part * 10**4
+        + idx_part
     )
     score = 0 if not eligible else max(1, 100 - (profile_tier - 1) * 25 - resolution_rank * 5)
     recommendation = "excluded" if not eligible else ("preferred" if profile_tier == 1 else "fallback")
+    profile_label = profile["label"] if profile else "未命中允许组合"
     breakdown = [
-        {"label": profile["label"] if profile else "未命中允许组合", "score": score},
+        {"label": profile_label, "score": score},
         {"label": f"站点优先级 {site_priority}", "score": 0},
         {"label": resolution, "score": 0},
         {"label": f"{seeders} 做种", "score": 0},
     ]
-    profile_label = profile["label"] if profile else "未命中允许组合"
     reason = exclusion or f"{profile_label} · 站点优先级 {site_priority} · {resolution}"
     return {
         "ranking": ranking, "score": score, "breakdown": breakdown,

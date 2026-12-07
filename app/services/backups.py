@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import settings
-from ..database import connect, initialize
+from ..database import close_connections, connect, initialize
 from ..migrations import SCHEMA_VERSION
 from ..tasks import active_tasks
 
@@ -157,10 +157,12 @@ def restore_backup(name: str) -> str:
     if version > SCHEMA_VERSION:
         raise BackupError("备份来自更新的版本，当前程序不能恢复")
     safety = _snapshot("autolist-restore")
+    close_connections()
     try:
         with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as source, connect() as live:
             source.backup(live)
     except sqlite3.OperationalError as exc:
         raise BackupError(f"数据库正忙，恢复未执行（已有恢复前备份 {safety.name}），稍后再试") from exc
+    close_connections()
     initialize()
     return safety.name

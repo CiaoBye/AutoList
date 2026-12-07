@@ -4,18 +4,15 @@ import { useAction, useDirtyGuard, useLoad } from "../../hooks";
 import type { CandidateAnalysis, ReleaseGroupCatalog } from "../../types";
 import { CardHead, DirtyNote, SectionHead } from "./shared";
 import { useSettingsForm } from "./useSettingsForm";
-
 interface Profile { id: string; label: string; enabled: boolean; codecs: string[]; groups: string[]; tier: number; }
 interface Policy { profiles: Profile[]; resolution_order: string[]; hard_exclusions: { id: string; label: string; enabled: boolean }[]; custom_release_groups: string[]; candidate_limit: number; }
 interface Draft { policy: Policy; groupText: Record<string, string>; customText: string; }
-
 const RESOLUTIONS = ["2160p", "1080p", "720p"];
 const VERDICT: Record<string, { text: string; className: string }> = {
   preferred: { text: "可入馆 · 推荐", className: "is-ok" },
   fallback: { text: "可入馆 · 保底，需要你确认", className: "is-warn" },
   excluded: { text: "不能入馆", className: "is-bad" },
 };
-
 const splitGroups = (v: string) => [...new Set(v.split(/[,，\s]+/).map((i) => i.trim().toUpperCase()).filter(Boolean))];
 const draftOf = (policy: Policy): Draft => ({
   policy,
@@ -27,14 +24,12 @@ const collect = ({ policy, groupText, customText }: Draft): Policy => ({
   profiles: policy.profiles.map((p) => ({ ...p, groups: splitGroups(groupText[p.id] ?? p.groups.join(",")) })),
   custom_release_groups: customText.split("\n").map((i) => i.trim()).filter(Boolean),
 });
-
 function Trial({ rules, valid, order }: { rules: Policy | null; valid: boolean; order: string[] }) {
   const [trial, setTrial] = useState({ title: "", seeders: "10", free: false });
   const [preview, setPreview] = useState<{ result?: CandidateAnalysis; error?: string } | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const rulesKey = rules ? JSON.stringify(rules) : "";
   const title = trial.title.trim();
-
   useEffect(() => {
     if (!title || !rules || !valid) { setPreview(null); return; }
     const ctrl = new AbortController();
@@ -48,11 +43,9 @@ function Trial({ rules, valid, order }: { rules: Policy | null; valid: boolean; 
     }, 350);
     return () => { window.clearTimeout(timer); ctrl.abort(); };
   }, [title, trial.seeders, trial.free, rulesKey, valid]);
-
   const res = preview?.result;
   const verdict = res ? VERDICT[res.recommendation] || VERDICT.excluded : null;
   const rank = res ? order.indexOf(res.resolution) : -1;
-
   return (
     <section class="card setting-card rules-trial" aria-labelledby="trial-title">
       <CardHead id="trial-title" title="试一试" note="粘贴一个发布名，看它按下面的规则能不能入馆" />
@@ -80,7 +73,6 @@ function Trial({ rules, valid, order }: { rules: Policy | null; valid: boolean; 
     </section>
   );
 }
-
 function GroupField({ id, value, known, label, invalid, onChange }: { id: string; value: string; known: Set<string>; label: string; invalid: boolean; onChange: (v: string) => void }) {
   const [focused, setFocused] = useState(false);
   const groups = splitGroups(value);
@@ -103,7 +95,6 @@ function GroupField({ id, value, known, label, invalid, onChange }: { id: string
     </span>
   );
 }
-
 function ResolutionOrder({ order, valid, onChange }: { order: string[]; valid: boolean; onChange: (next: string[]) => void }) {
   const move = (idx: number, step: number) => {
     const t = idx + step;
@@ -125,7 +116,6 @@ function ResolutionOrder({ order, valid, onChange }: { order: string[]; valid: b
     </span>
   );
 }
-
 function CustomRules({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [focused, setFocused] = useState(false);
   const bad = value.split("\n").map((l) => l.trim()).filter(Boolean).filter((l) => { try { new RegExp(l, "i"); return false; } catch { return true; } });
@@ -137,7 +127,6 @@ function CustomRules({ value, onChange }: { value: string; onChange: (v: string)
     </label>
   );
 }
-
 function Vocabulary({ names, usage }: { names: string[]; usage: Map<string, "preferred" | "fallback"> }) {
   const [query, setQuery] = useState("");
   const needle = query.trim().toUpperCase();
@@ -157,7 +146,6 @@ function Vocabulary({ names, usage }: { names: string[]; usage: Map<string, "pre
     </details>
   );
 }
-
 function SettingSwitch({ id, title, label, hint, field }: { id: string; title: string; label: string; hint: string; field: "upgrade_enabled" | "search_slow_as_supplement" }) {
   const { settings } = useSettingsForm([field]);
   const { busy, run } = useAction();
@@ -174,28 +162,23 @@ function SettingSwitch({ id, title, label, hint, field }: { id: string; title: s
     </section>
   );
 }
-
 export function Rules() {
   const config = useLoad<{ candidate_policy?: string; candidate_limit?: string }>((s) => api("/api/config", { signal: s }), []);
   const catalog = useLoad<ReleaseGroupCatalog>((s) => api<ReleaseGroupCatalog>("/api/config/release-groups", { signal: s }), []);
   const [saved, setSaved] = useState<Policy | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const { busy, run } = useAction();
-
   useEffect(() => {
     if (!config.data) return;
     try { const parsed = JSON.parse(config.data.candidate_policy || "{}") as Policy; setSaved(parsed); setDraft(draftOf(parsed)); } catch { /* ignore */ }
   }, [config.data]);
-
   const rules = draft ? collect(draft) : null;
   const dirty = Boolean(rules && saved && JSON.stringify(rules) !== JSON.stringify(collect(draftOf(saved))));
   const orderValid = rules ? new Set(rules.resolution_order).size === rules.resolution_order.length : false;
   const valid = orderValid && Boolean(rules?.profiles.every((p) => p.groups.length > 0));
   useDirtyGuard(dirty);
-
   if (config.error && !config.data) return <div class="notice notice-bad" role="alert">规则读取失败：{config.error.message}</div>;
   if (!draft || !saved || !rules) return <p class="muted">正在读取入馆标准……</p>;
-
   const { policy, groupText, customText } = draft;
   const known = new Set((catalog.data?.builtin_names || []).map((n) => n.toUpperCase()));
   const usage = new Map<string, "preferred" | "fallback">();
@@ -203,7 +186,6 @@ export function Rules() {
   const update = (fn: (c: Draft) => Draft) => setDraft((c) => (c ? fn(c) : c));
   const updatePolicy = (fn: (c: Policy) => Policy) => update((c) => ({ ...c, policy: fn(c.policy) }));
   const replaceAt = <T,>(list: T[], idx: number, fn: (x: T) => T) => list.map((x, i) => (i === idx ? fn(x) : x));
-
   return (
     <div class="settings-form">
       <SectionHead title="馆规" />

@@ -1,13 +1,9 @@
 """藏馆首页：馆藏进度、待办、进行中的任务与海报架。"""
-
 from __future__ import annotations
-
 import random
 from datetime import datetime, timezone
 from typing import Any
-
 from fastapi import APIRouter, HTTPException
-
 from ..config import settings
 from ..database import connect
 from ..queries.films import film_item, library_overview, playlist_items, playlist_summaries
@@ -18,11 +14,8 @@ from ..services.films import project_films, status_counts
 from ..services.library import hydrate_recent_emby_posters
 from ..tasks import active_tasks
 from ..util import to_int
-
 router = APIRouter()
 HOME_SHELF_SIZE = 24
-
-
 @router.get("/api/home", response_model=HomeData)
 async def home(playlist_id: int | None = None) -> dict[str, Any]:
     with connect() as conn:
@@ -57,8 +50,6 @@ async def home(playlist_id: int | None = None) -> dict[str, Any]:
         "todos": [{"key": k, "count": n, **extra} for k, n, extra in specs if n], "tasks": tasks,
         "recent": [by_id[iid] for i in recent_items if (iid := to_int(i["id"])) in by_id], "up_next": searchable[:HOME_SHELF_SIZE],
     }
-
-
 @router.get("/api/tonight", response_model=list[Film])
 async def tonight(playlist_id: int | None = None, n: int = 4) -> list[dict[str, Any]]:
     with connect() as conn:
@@ -67,8 +58,6 @@ async def tonight(playlist_id: int | None = None, n: int = 4) -> list[dict[str, 
         ids = random.sample([int(r["id"]) for r in rows], min(max(1, min(n, 12)), len(rows)))
         items = [i for iid in ids if (i := film_item(conn, iid))]
     return await project_films(items)
-
-
 @router.get("/api/library/overview", response_model=LibraryOverview)
 async def overview(playlist_id: int | None = None) -> dict[str, Any]:
     with connect() as conn:

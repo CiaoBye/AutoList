@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { api, ApiError } from "../../api";
 import { useLoad, type Loadable } from "../../hooks";
 import type { CookieCloudStatus, LogEvent, ProviderStatus, RuntimeSettings, Site } from "../../types";
-
 export const CHECKED_SERVICES = [
   { key: "moviepilot", label: "MoviePilot", role: "提交下载" },
   { key: "tmdb", label: "TMDB", role: "识别影片" },
@@ -10,16 +9,13 @@ export const CHECKED_SERVICES = [
   { key: "transmission", label: "Transmission", role: "下载进度" },
   { key: "fanart", label: "Fanart.tv", role: "海报优先来源" },
 ] as const;
-
 export interface SettingsHealth {
   services: Loadable<Record<string, ProviderStatus>>; checkedAt: Date | null; sites: Loadable<Site[]>;
   cookiecloud: Loadable<CookieCloudStatus>; settings: Loadable<RuntimeSettings>; problems: Loadable<LogEvent[]>;
   recentProblems: LogEvent[]; failingServices: number; failingSites: Site[]; emptySites: Site[]; reloadAll: () => void;
 }
-
 export const isRecent = (ev: LogEvent): boolean => { const t = new Date(ev.ts).getTime(); return !Number.isNaN(t) && Date.now() - t < 86_400_000; };
 let lastServices: Record<string, ProviderStatus> | null = null;
-
 function useServiceChecks(): Loadable<Record<string, ProviderStatus>> {
   const [data, setData] = useState<Record<string, ProviderStatus> | null>(lastServices);
   const [loading, setLoading] = useState(true);
@@ -37,7 +33,6 @@ function useServiceChecks(): Loadable<Record<string, ProviderStatus>> {
   useEffect(() => { void reload(); return () => { runRef.current += 1; }; }, []);
   return { data, error: null, loading, reload };
 }
-
 export function useSettingsHealth(): SettingsHealth {
   const services = useServiceChecks();
   const sites = useLoad<Site[]>((signal) => api<Site[]>("/api/sites", { signal }), [], undefined, "sites");
@@ -55,7 +50,6 @@ export function useSettingsHealth(): SettingsHealth {
     reloadAll: () => { void services.reload(); void sites.reload(); void cookiecloud.reload(); void settings.reload(); void problems.reload(); },
   };
 }
-
 export const serviceDetail = (key: string, status: ProviderStatus | undefined): string => {
   if (!status) return "检测中……";
   if (status.configured === false) return "未配置";
@@ -68,5 +62,4 @@ export const serviceDetail = (key: string, status: ProviderStatus | undefined): 
   }
   return "连接正常";
 };
-
 export const dotClass = (s: ProviderStatus | undefined) => (!s ? "dot-idle" : s.ok ? "dot-ok" : s.configured === false ? "dot-off" : "dot-bad");

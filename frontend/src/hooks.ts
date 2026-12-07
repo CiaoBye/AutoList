@@ -1,12 +1,10 @@
 import { createContext } from "preact";
 import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
 import { ApiError } from "./api";
-
 export interface Loadable<T> { data: T | null; error: ApiError | null; loading: boolean; reload: () => Promise<void>; }
 export interface Toaster { show: (message: string) => void; }
 export const ToastContext = createContext<Toaster>({ show: () => undefined });
 export const useToast = (): Toaster => useContext(ToastContext);
-
 const loaded = new Map<string, unknown>();
 const LOADED_LIMIT = 60;
 const remember = (key: string, value: unknown) => {
@@ -14,7 +12,6 @@ const remember = (key: string, value: unknown) => {
   loaded.set(key, value);
   while (loaded.size > LOADED_LIMIT) loaded.delete(loaded.keys().next().value as string);
 };
-
 const failingLoads = new Set<symbol>();
 const failingListeners = new Set<() => void>();
 const markFailing = (id: symbol, failing: boolean) => {
@@ -22,7 +19,6 @@ const markFailing = (id: symbol, failing: boolean) => {
   if (failing) failingLoads.add(id); else failingLoads.delete(id);
   failingListeners.forEach((l) => l());
 };
-
 export function useLoad<T>(loader: (signal: AbortSignal) => Promise<T>, deps: unknown[], pollMs?: (data: T | null) => number | null, cacheKey?: string): Loadable<T> {
   const [data, setData] = useState<T | null>(() => (cacheKey !== undefined && loaded.has(cacheKey) ? (loaded.get(cacheKey) as T) : null));
   const [error, setError] = useState<ApiError | null>(null);
@@ -33,7 +29,6 @@ export function useLoad<T>(loader: (signal: AbortSignal) => Promise<T>, deps: un
   const pollRef = useRef(pollMs); pollRef.current = pollMs;
   const controllerRef = useRef<AbortController | null>(null);
   const failId = useRef(Symbol("load")).current;
-
   const reload = useCallback(async () => {
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -51,7 +46,6 @@ export function useLoad<T>(loader: (signal: AbortSignal) => Promise<T>, deps: un
       if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     if (keyRef.current !== undefined && loaded.has(keyRef.current)) setData(loaded.get(keyRef.current) as T);
     void reload();
@@ -65,10 +59,8 @@ export function useLoad<T>(loader: (signal: AbortSignal) => Promise<T>, deps: un
     const timer = window.setTimeout(() => { if (document.visibilityState === "visible") void reload(); else setTick((v) => v + 1); }, interval);
     return () => window.clearTimeout(timer);
   }, [data, error, reload, tick]);
-
   return { data, error, loading, reload };
 }
-
 export function useStaleData(): boolean {
   const [stale, setStale] = useState(failingLoads.size > 0);
   useEffect(() => {
@@ -79,7 +71,6 @@ export function useStaleData(): boolean {
   }, []);
   return stale;
 }
-
 export function useAction() {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -99,7 +90,6 @@ export function useAction() {
   };
   return { busy, run };
 }
-
 export function useDirtyGuard(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
@@ -108,7 +98,6 @@ export function useDirtyGuard(dirty: boolean) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 }
-
 export function useEscClose(onClose: () => void, lockScroll = false, deps: unknown[] = []) {
   const ref = useRef(onClose); ref.current = onClose;
   useEffect(() => {
@@ -119,7 +108,6 @@ export function useEscClose(onClose: () => void, lockScroll = false, deps: unkno
     return () => { document.removeEventListener("keydown", onKey); if (lockScroll) document.body.style.overflow = prev; };
   }, deps);
 }
-
 export const storageGet = (key: string, session = false): string | null => {
   try { return (session ? window.sessionStorage : window.localStorage).getItem(key); } catch { return null; }
 };

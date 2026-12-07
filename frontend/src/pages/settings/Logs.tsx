@@ -5,12 +5,9 @@ import { useLoad, useToast } from "../../hooks";
 import type { LogEvent } from "../../types";
 import { clock, dayLabel, describe, eventLabel, LEVEL_CLASS, LEVEL_TEXT, levelOf } from "./logText";
 import { SectionHead, useAction } from "./shared";
-
 const PAGE_SIZE = 100;
 const LEVEL_FILTERS = [{ value: "", label: "全部" }, { value: "WARNING", label: "警告" }, { value: "ERROR", label: "错误" }];
-
 interface Row { key: string; day: string; events: LogEvent[]; }
-
 const buildRows = (events: LogEvent[], collapse: boolean): Row[] => {
   const rows: Row[] = [];
   events.forEach((ev, idx) => {
@@ -21,10 +18,8 @@ const buildRows = (events: LogEvent[], collapse: boolean): Row[] => {
   });
   return rows;
 };
-
 const detailFields = (ev: LogEvent): [string, string][] =>
   Object.entries(ev).filter(([k, v]) => !["ts", "level", "event"].includes(k) && v !== null && v !== undefined && v !== "").map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]);
-
 export function Logs() {
   const toast = useToast();
   const [level, setLevel] = useState("");
@@ -39,13 +34,10 @@ export function Logs() {
   const filter = `limit=${PAGE_SIZE}&level=${encodeURIComponent(level)}&query=${encodeURIComponent(appliedQuery)}`;
   const first = useLoad<LogEvent[]>((signal) => api<LogEvent[]>(`/api/logs/events?${filter}`, { signal }), [filter]);
   const { busy, run } = useAction();
-
   useEffect(() => () => window.clearTimeout(debounce.current), []);
   useEffect(() => { setOlder([]); setExhausted(Boolean(first.data && first.data.length < PAGE_SIZE)); setOpen(null); }, [first.data]);
-
   const events = [...(first.data || []), ...older];
   const rows = buildRows(events, collapse);
-
   const loadMore = async () => {
     const oldest = events[events.length - 1];
     if (!oldest) return;
@@ -57,7 +49,6 @@ export function Logs() {
     } catch (e) { toast.show(e instanceof ApiError ? e.message : "读取更早的日志失败"); }
     finally { setLoadingMore(false); }
   };
-
   return (
     <div class="settings-form">
       <SectionHead title="诊断" actions={
@@ -69,7 +60,6 @@ export function Logs() {
           }}>清空</button>
         </>
       } />
-
       <div class="log-filters">
         <div class="chips" role="group" aria-label="按级别筛选">
           {LEVEL_FILTERS.map((item) => (
@@ -84,7 +74,6 @@ export function Logs() {
         }} />
         <label class="log-collapse"><input type="checkbox" checked={collapse} onChange={(e) => setCollapse((e.target as HTMLInputElement).checked)} />折叠重复事件</label>
       </div>
-
       {first.error && !first.data ? <div class="notice notice-bad" role="alert">日志读取失败：{first.error.message}</div> : null}
       {!first.data && !first.error ? <p class="muted">正在读取日志……</p> : null}
       {first.data && !events.length ? <div class="card empty"><strong>没有匹配的日志</strong></div> : null}

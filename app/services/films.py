@@ -1,7 +1,5 @@
 """Film-centred projection of playlists, searches, the pick list and downloads."""
-
 from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -10,7 +8,6 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
-
 from ..config import settings
 from ..database import connect, db_read_version
 from ..domain.titles import TitleIndex, canonical_item_year, normalized_download_name
@@ -21,7 +18,6 @@ from ..state import forget_raw_candidate, raw_candidates
 from ..util import looks_like_series, to_int, utc_now
 from .history import _active_history_matches, _unfinished, long_stalled, organize_failures, transfer_info
 from .search import _current_downloads_cached
-
 HASH_PATTERN = re.compile(r"[0-9a-f]{40}")
 FILM_STATUSES: tuple[str, ...] = ("unrecognized", "unchecked", "missing", "searching", "candidates", "selected", "downloading", "in_library")
 FILM_STATUS_LABELS = {
@@ -41,8 +37,6 @@ _NAME_MATCH_FIELDS = ("original_title", "chinese_title", "tmdb_title", "tmdb_ori
 _NAME_MATCH_LIMIT = 200_000
 _name_matches: dict[tuple[str, int, int], bool] = {}
 _SIGNALS_CACHE: dict[tuple[Any, ...], _Signals] = {}
-
-
 @dataclass
 class _Signals:
     active_search: set[int] = field(default_factory=set)
@@ -63,8 +57,6 @@ class _Signals:
     external: set[int] = field(default_factory=set)
     transmission_state: str = "unknown"
     contexts: set[str] = field(default_factory=set)
-
-
 def _note_active(signals: _Signals, item_id: int, torrent: dict[str, Any]) -> None:
     signals.downloading_active.add(item_id)
     signals.active.setdefault(item_id, []).append(torrent)
@@ -77,12 +69,8 @@ def _note_active(signals: _Signals, item_id: int, torrent: dict[str, Any]) -> No
     signals.newest_healthy[item_id] = max(signals.newest_healthy.get(item_id, 0), to_int(torrent.get("addedDate")))
     signals.stalled_long.discard(item_id)
     signals.transfer_states[item_id] = transfer_info(torrent)["state"]
-
-
 def _placeholders(values: Iterable[Any]) -> str:
     return ",".join("?" for _ in values)
-
-
 def _snapshot_item_ids(raw: Any) -> list[int] | None:
     if raw is None:
         return None
@@ -91,8 +79,6 @@ def _snapshot_item_ids(raw: Any) -> list[int] | None:
     except (TypeError, ValueError):
         return None
     return [to_int(v) for v in values if str(v).isdigit()] if isinstance(values, list) else None
-
-
 def _active_search_items(conn: Any, item_ids: set[int]) -> set[int]:
     active: set[int] = set()
     for task in conn.execute("SELECT playlist_id,range_start,range_end,item_ids_json,done_item_ids_json FROM search_tasks WHERE status IN ('queued','running')").fetchall():
@@ -105,8 +91,6 @@ def _active_search_items(conn: Any, item_ids: set[int]) -> set[int]:
             if (iid := to_int(row["id"])) in item_ids and iid not in done:
                 active.add(iid)
     return active
-
-
 def current_candidate_tasks(conn: Any, item_ids: Iterable[int]) -> dict[int, list[int]]:
     ids = sorted({to_int(i) for i in item_ids})
     if not ids:
@@ -123,15 +107,11 @@ def current_candidate_tasks(conn: Any, item_ids: Iterable[int]) -> dict[int, lis
             tid = retry_parents.get(tid)
         chains[int(row[0])] = chain
     return chains
-
-
 def _clone_signals(s: _Signals) -> _Signals:
     return _Signals(
         active_search=s.active_search, searched=s.searched, upgrade_ready=s.upgrade_ready, upgrade_recent=s.upgrade_recent,
         eligible=s.eligible, selected=s.selected, submitted=s.submitted, last_submit_failed=s.last_submit_failed, contexts=s.contexts,
     )
-
-
 def _collect_signals(conn: Any, items: list[dict[str, Any]]) -> _Signals:
     signals = _Signals()
     item_ids = {to_int(item["id"]) for item in items}
@@ -139,7 +119,6 @@ def _collect_signals(conn: Any, items: list[dict[str, Any]]) -> _Signals:
         return signals
     ids = sorted(item_ids)
     from ..contexts import _key_id
-
     cache_key = (db_read_version(conn), int(time.time() // 60), _key_id(), tuple(ids))
     if (cached := _SIGNALS_CACHE.get(cache_key)) is not None:
         return _clone_signals(cached)
@@ -189,12 +168,8 @@ def _collect_signals(conn: Any, items: list[dict[str, Any]]) -> _Signals:
         _SIGNALS_CACHE.clear()
     _SIGNALS_CACHE[cache_key] = signals
     return _clone_signals(signals)
-
-
 def _torrent_hash(torrent: dict[str, Any]) -> str:
     return str(torrent.get("hashString") or "").strip().casefold()
-
-
 async def _attach_transmission(signals: _Signals, items_by_id: dict[int, dict[str, Any]], live: list[dict[str, Any]] | None = None) -> None:
     torrents, tx_state = (live, "known_present" if live else "known_empty") if live is not None else await _current_downloads_cached()
     signals.transmission_state = tx_state
@@ -211,16 +186,10 @@ async def _attach_transmission(signals: _Signals, items_by_id: dict[int, dict[st
             signals.organize_failed.add(iid)
     known_hashes = {str(r.get("submission_hash") or "").strip().casefold() for r in histories}
     await _attach_external(signals, items_by_id, torrents, known_hashes, failures)
-
-
 def _item_signature(item: dict[str, Any]) -> int:
     return hash(tuple(str(item.get(f) or "") for f in _NAME_MATCH_FIELDS))
-
-
 def _match_key(name: str, item: dict[str, Any]) -> tuple[str, int, int]:
     return (name, to_int(item["id"]), _item_signature(item))
-
-
 def _external_matches(torrent: dict[str, Any], entry: dict[str, Any] | None, title_index: TitleIndex, by_tmdb: dict[int, list[int]]) -> list[int]:
     name = str(torrent.get("name") or "")
     if (entry and entry.get("media_type") == "tv") or looks_like_series(name):
@@ -229,8 +198,6 @@ def _external_matches(torrent: dict[str, Any], entry: dict[str, Any] | None, tit
         return by_tmdb.get(to_int(entry["tmdb_id"]), []) if entry.get("media_type") == "movie" else []
     found = title_index.match_strict(name)
     return [to_int(i["id"]) for i in found] if len({to_int(i.get("tmdb_id")) or to_int(i["id"]) for i in found}) == 1 else []
-
-
 async def _attach_external(
     signals: _Signals, items_by_id: dict[int, dict[str, Any]], torrents: list[dict[str, Any]], known_hashes: set[str], failures: dict[str, str],
 ) -> None:
@@ -270,8 +237,6 @@ async def _attach_external(
                 _note_active(signals, iid, active)
         elif _torrent_hash(torrent) in failures:
             signals.organize_failed.add(iid)
-
-
 def _resolve(item: dict[str, Any], signals: _Signals) -> tuple[str, list[str], str | None]:
     item_id, issues = to_int(item["id"]), []
     if item_id in signals.last_submit_failed:
@@ -316,23 +281,15 @@ def _resolve(item: dict[str, Any], signals: _Signals) -> tuple[str, list[str], s
     if item.get("tmdb_id") is None:
         return "unrecognized", issues, None
     return ("unchecked" if lib_state == "unknown" else "missing"), issues, None
-
-
 def fanart_version(poster: str | None) -> str:
     return hashlib.sha1(poster.encode("utf-8")).hexdigest()[:10] if poster else FANART_PENDING_VERSION
-
-
 def backdrop_url(item: dict[str, Any]) -> str | None:
     if not item.get("tmdb_id") or not (settings.fanart_api_key or settings.tmdb_api_key):
         return None
     fanart, tmdb = item.get("fanart_backdrop_url"), item.get("tmdb_backdrop_path")
     return None if fanart == "" and tmdb == "" else signed_media_url(f"/api/playlist-items/{item['id']}/backdrop?v={fanart_version(fanart or tmdb or None)}")
-
-
 def _sign_media(path: str, has_token: bool) -> str:
     return signed_media_url(path) if has_token else path
-
-
 def poster_url(item: dict[str, Any], *, _env: tuple[bool, bool, bool] | None = None) -> str | None:
     has_fanart, has_tmdb, has_token = _env if _env is not None else (bool(settings.fanart_api_key), bool(settings.tmdb_api_key), True)
     sign = (lambda p: _sign_media(p, has_token)) if _env is not None else signed_media_url
@@ -344,8 +301,6 @@ def poster_url(item: dict[str, Any], *, _env: tuple[bool, bool, bool] | None = N
     if has_tmdb and item.get("tmdb_id") and item.get("tmdb_poster_path") != "":
         return sign(f"/api/playlist-items/{iid}/tmdb-poster")
     return None
-
-
 def film_summary(item: dict[str, Any], status: str, issues: list[str], transfer: str | None, *, _env: tuple[bool, bool, bool] | None = None) -> dict[str, Any]:
     iid = item["id"] if type(item["id"]) is int else to_int(item["id"])
     pid = item["playlist_id"] if type(item["playlist_id"]) is int else to_int(item["playlist_id"])
@@ -359,8 +314,6 @@ def film_summary(item: dict[str, Any], status: str, issues: list[str], transfer:
         "status": status, "status_label": FILM_STATUS_LABELS[status], "issues": issues,
         "issue_labels": [FILM_ISSUE_LABELS[i] for i in issues] if issues else [], "transfer": transfer, "poster_url": poster_url(item, _env=_env),
     }
-
-
 async def project_films(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not items:
         return []
@@ -369,16 +322,12 @@ async def project_films(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     await _attach_transmission(signals, {to_int(i["id"]): i for i in items})
     env = (bool(settings.fanart_api_key), bool(settings.tmdb_api_key), bool(os.getenv("AUTOLIST_ACCESS_TOKEN", "").strip()))
     return [film_summary(item, *_resolve(item, signals), _env=env) for item in items]
-
-
 def items_with_usable_candidates(items: list[dict[str, Any]]) -> set[int]:
     if not items:
         return set()
     with connect() as conn:
         signals = _collect_signals(conn, items)
     return {iid for iid, cids in signals.eligible.items() if any(cid in signals.contexts for cid in cids)}
-
-
 async def replaced_stalled_torrents(items: list[dict[str, Any]], live: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     with connect() as conn:
         signals = _collect_signals(conn, items)
@@ -394,8 +343,6 @@ async def replaced_stalled_torrents(items: list[dict[str, Any]], live: list[dict
                 continue
             replaced[h] = {"item_id": iid, "hash": h, "name": str(t.get("name") or ""), "keep_data": normalized_download_name(t.get("name")) in healthy_names}
     return list(replaced.values())
-
-
 def status_counts(films: list[dict[str, Any]]) -> dict[str, int]:
     counts = {**{s: 0 for s in FILM_STATUSES}, "all": len(films), **{f"issue:{i}": 0 for i in FILM_ISSUE_LABELS}, **{f"tier:{t}": 0 for t in QUALITY_TIERS}, "tier:unknown": 0, "watch:watched": 0, "watch:unwatched": 0}
     valid_tiers = set(QUALITY_TIERS)
@@ -413,16 +360,11 @@ def status_counts(films: list[dict[str, Any]]) -> dict[str, int]:
         elif w is False:
             counts["watch:unwatched"] += 1
     return counts
-
-
 def matches_query(film: dict[str, Any], query: str) -> bool:
     needle = query.strip().casefold()
     return not needle or any(v is not None and needle in str(v).casefold() for v in (film["title"], film["original_title"], film["imdb_id"], film["year"], film["rank_no"]))
-
-
 def reidentify_item(item_id: int, media: dict[str, Any], fallback_imdb: str | None = None) -> None:
     from .recognition import tmdb_item_values, tmdb_original_language, tmdb_poster_path
-
     values = tmdb_item_values(media, fallback_imdb)
     with connect() as conn:
         old = conn.execute("SELECT tmdb_id FROM playlist_items WHERE id=?", (item_id,)).fetchone()
@@ -441,8 +383,6 @@ def reidentify_item(item_id: int, media: dict[str, Any], fallback_imdb: str | No
             conn.execute("DELETE FROM candidates WHERE playlist_item_id=?", (item_id,))
     for cid in stale:
         forget_raw_candidate(cid)
-
-
 def clear_candidates(item_id: int) -> int:
     with connect() as conn:
         stale = [r["id"] for r in conn.execute(
@@ -454,8 +394,6 @@ def clear_candidates(item_id: int) -> int:
     for cid in stale:
         forget_raw_candidate(cid)
     return len(stale)
-
-
 def dismiss_submit_failure(item_id: int) -> None:
     with connect() as conn:
         latest = conn.execute(
@@ -463,8 +401,6 @@ def dismiss_submit_failure(item_id: int) -> None:
             (item_id,),
         ).fetchone()[0]
         conn.execute("UPDATE playlist_items SET failure_dismissed_id=? WHERE id=?", (to_int(latest), item_id))
-
-
 def clear_stale_candidates() -> int:
     cutoff = (datetime.now(timezone.utc) - timedelta(days=CANDIDATE_RETENTION_DAYS)).isoformat()
     with connect() as conn:
@@ -478,8 +414,6 @@ def clear_stale_candidates() -> int:
     for iid in due:
         clear_candidates(iid)
     return len(due)
-
-
 def store_library_state(item_id: int, state: str, emby_item_id: str | None, image_tag: str | None) -> None:
     with connect() as conn:
         conn.execute("UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=? WHERE id=?", (state, utc_now(), emby_item_id, image_tag, item_id))

@@ -15,7 +15,6 @@ import { Rules } from "./settings/Rules";
 import { Services } from "./settings/Services";
 import { Sites } from "./settings/Sites";
 import { SyncSettings } from "./settings/Sync";
-
 const SECTION_LABELS: Record<SettingsSection, string> = { overview: "概览", services: "往来", sync: "联动", sites: "站点", playlists: "编目", rules: "馆规", appearance: "外观", backups: "备份", logs: "诊断" };
 const GROUPS: { label: string | null; items: SettingsSection[] }[] = [
   { label: null, items: ["overview"] },
@@ -23,11 +22,9 @@ const GROUPS: { label: string | null; items: SettingsSection[] }[] = [
   { label: "内容", items: ["sites", "playlists", "rules"] },
   { label: "系统", items: ["appearance", "backups", "logs"] },
 ];
-
 interface SectionState { tone: "ok" | "bad" | "warn"; mark?: string; text: string; signature?: string; }
 const SEEN_KEY = "autolist.settings-seen";
 const readSeen = (): Record<string, string> => { try { return JSON.parse(storageGet(SEEN_KEY) || "{}") as Record<string, string>; } catch { return {}; } };
-
 const sectionState = (section: SettingsSection, health: SettingsHealth): SectionState | null => {
   if (section === "services") {
     if (!health.services.data) return null;
@@ -47,7 +44,6 @@ const sectionState = (section: SettingsSection, health: SettingsHealth): Section
   }
   return null;
 };
-
 export function Settings({ section, onThemeChange }: { section: SettingsSection; onThemeChange: (theme: Theme) => void }) {
   const health = useSettingsHealth();
   const [seen, setSeen] = useState(readSeen);
@@ -58,7 +54,6 @@ export function Settings({ section, onThemeChange }: { section: SettingsSection;
     storageSet(SEEN_KEY, JSON.stringify(next));
     setSeen(next);
   }, [section, currentSignature]);
-
   const bodies: Record<SettingsSection, ComponentChildren> = {
     overview: <Overview health={health} />,
     services: <div class="settings-stack"><Services health={health} /><ProxySettings health={health} /></div>,

@@ -1,9 +1,7 @@
 import { api } from "../api";
 import { useAction } from "../hooks";
 import type { SyncResult } from "../types";
-
 const SOURCE_NAMES: Record<string, string> = { transmission: "Transmission", moviepilot: "MoviePilot", emby: "Emby" };
-
 export function SyncButton({ onDone }: { onDone: () => void | Promise<unknown> }) {
   const { busy, run } = useAction();
   const sync = () => void run(

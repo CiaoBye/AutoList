@@ -8,11 +8,9 @@ import { formatEta, formatRate, formatSize, formatTime } from "../format";
 import { useLoad } from "../hooks";
 import { href, navigate, type Route } from "../router";
 import type { DownloadItem, DownloadsPage } from "../types";
-
 type State = DownloadItem["state"];
 type Filter = "all" | "active" | "queued" | "stalled" | "paused" | "error" | "tracker" | "seeding" | "completed";
 type Kind = "movie" | "tv";
-
 const STATE_LABELS: Record<State, { label: string; className: string }> = {
   downloading: { label: "下载中", className: "is-ok" }, checking: { label: "校验中", className: "" },
   stalled: { label: "停滞", className: "is-warn" }, error: { label: "出错", className: "is-bad" },
@@ -31,7 +29,6 @@ const PAGE_SIZES = [10, 20, 50, 100];
 const DEFAULT_PAGE_SIZE = 20;
 const kindOf = (i: DownloadItem): Kind => (i.media_type === "tv" ? "tv" : "movie");
 const posterSeed = (h: string) => parseInt(h.slice(0, 6), 16) || 0;
-
 const matches = (item: DownloadItem, filter: Filter, kind: Kind, query: string): boolean => {
   if (kindOf(item) !== kind) return false;
   const entry = FILTERS.find((e) => e.id === filter);
@@ -39,7 +36,6 @@ const matches = (item: DownloadItem, filter: Filter, kind: Kind, query: string):
   if (entry?.states.length && !entry.states.includes(item.state)) return false;
   return !query || `${item.film_title || ""} ${item.name} ${item.site || ""}`.toLowerCase().includes(query.toLowerCase());
 };
-
 function DownloadRow({ item }: { item: DownloadItem }) {
   const st = STATE_LABELS[item.state];
   const moving = item.state === "downloading";
@@ -82,7 +78,6 @@ function DownloadRow({ item }: { item: DownloadItem }) {
     </li>
   );
 }
-
 export function Downloads({ route }: { route: Route }) {
   const filter = (FILTERS.find((e) => e.id === route.query.get("state"))?.id || "all") as Filter;
   const kind: Kind = route.query.get("kind") === "tv" ? "tv" : "movie";
@@ -92,7 +87,6 @@ export function Downloads({ route }: { route: Route }) {
   const pageParam = Math.max(1, Number(route.query.get("page")) || 1);
   const [search, setSearch] = useState(query);
   useEffect(() => setSearch(query), [query]);
-
   const page = useLoad<DownloadsPage>(
     (signal) => api<DownloadsPage>("/api/downloads", { signal, timeoutMs: 20000 }),
     [],
@@ -113,7 +107,6 @@ export function Downloads({ route }: { route: Route }) {
   const kindItems = items.filter((i) => kindOf(i) === kind);
   const countFor = (e: (typeof FILTERS)[number]) => (e.match ? kindItems.filter(e.match).length : e.states.length ? kindItems.filter((i) => e.states.includes(i.state)).length : kindItems.length);
   const attention = (counts.stalled || 0) + (counts.error || 0) + (counts.paused || 0);
-
   return (
     <main class="page page-reading">
       <div class="page-head">
@@ -127,12 +120,10 @@ export function Downloads({ route }: { route: Route }) {
           </span>
         ) : null}
       </div>
-
       {page.error && !data ? <ErrorNotice message={`下载状态读取失败：${page.error.message}`} onRetry={() => void page.reload()} /> : null}
       {!data && !page.error ? <ListSkeleton rows={6} /> : null}
       {data && !data.configured ? <EmptyState title="还没有配置 Transmission" description="配置后，这里会显示 Transmission 里全部种子的实时状态。"><a class="btn btn-primary" href={href("/settings/services")}>去服务连接</a></EmptyState> : null}
       {data?.error && data.configured ? <ErrorNotice message={data.error} onRetry={() => void page.reload()} /> : null}
-
       {data?.summary ? (
         <>
           <section class="card download-summary" aria-label="下载概况">
@@ -165,9 +156,7 @@ export function Downloads({ route }: { route: Route }) {
           {!filtered.length ? <EmptyState title={items.length ? (kindItems.length ? "没有符合条件的下载" : kind === "tv" ? "没有剧集下载" : "没有影片下载") : "Transmission 里还没有种子"} description={items.length ? "换个筛选条件，或清空搜索词。" : "在 MoviePilot 提交下载后，这里会显示进度。"} /> : null}
         </>
       ) : null}
-
       {visible.length ? <ul class="card download-list">{visible.map((i) => <DownloadRow key={i.hash || i.name} item={i} />)}</ul> : null}
-
       {filtered.length > PAGE_SIZES[0] ? (
         <nav class="pager download-pager" aria-label="分页">
           <span class="muted">第 {current} / {pages} 页 · 共 {filtered.length} 个</span>

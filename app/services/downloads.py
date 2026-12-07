@@ -1,13 +1,10 @@
 """下载页：Transmission 里全部种子的状态，能对上提交记录的附上影片（只读，不操作 Transmission）。"""
-
 from __future__ import annotations
-
 import asyncio
 import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
 from ..clients import MoviePilotClient, TMDBClient, TransmissionClient
 from ..config import settings
 from ..database import connect
@@ -19,7 +16,6 @@ from ..util import looks_like_series, media_kind, to_int, utc_now
 from .films import poster_url
 from .history import transfer_info
 from .recognition import TMDB_POSTER_PATH
-
 STATE_ORDER = {"downloading": 0, "checking": 1, "stalled": 2, "error": 3, "queued": 4, "paused": 5, "seeding": 6, "completed": 7}
 STATES = tuple(STATE_ORDER)
 SKIP_LABELS = {"moviepilot", "已整理"}
@@ -38,8 +34,6 @@ _title_index_cache: tuple[int, TitleIndex] | None = None
 _fallback_cache: tuple[int, dict[str, int | None]] = (0, {})
 _enrich_tried: dict[tuple[str, int], float] = {}
 _last_overview: tuple[float, dict[str, Any]] | None = None
-
-
 def torrent_state(torrent: dict[str, Any]) -> dict[str, Any]:
     info = transfer_info(torrent)
     try:
@@ -51,16 +45,10 @@ def torrent_state(torrent: dict[str, Any]) -> dict[str, Any]:
         st = "seeding" if status in (5, 6) else ("checking" if status in (1, 2) else "completed")
         info = {**info, "state": st, "eta_seconds": None, "percent": 100.0}
     return info
-
-
 def _iso(epoch: Any) -> str | None:
     return datetime.fromtimestamp(v, tz=timezone.utc).isoformat() if (v := to_int(epoch)) > 0 else None
-
-
 def _site(labels: Any) -> str | None:
     return next((t for raw in (labels or []) if (t := str(raw).strip()) and t.casefold() not in SKIP_LABELS), None)
-
-
 def _film_index() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]]]:
     with connect() as conn:
         rows = queries.submitted_films(conn)
@@ -73,16 +61,10 @@ def _film_index() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]],
             by_name.setdefault(name, item)
         films.setdefault(to_int(item["id"]), item)
     return by_hash, by_name, list(films.values())
-
-
 def _direct_film(torrent: dict[str, Any], by_hash: dict[str, dict[str, Any]], by_name: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     return by_hash.get(str(torrent.get("hashString") or "").strip().casefold()) or by_name.get(normalized_download_name(torrent.get("name")))
-
-
 def _films_signature(films: list[dict[str, Any]]) -> int:
     return hash(tuple(tuple(str(i.get(f) or "") for f in _FALLBACK_FIELDS) for i in films))
-
-
 def _fallback_film(name: str, films: list[dict[str, Any]]) -> int | None:
     global _title_index_cache
     sig = _films_signature(films)
@@ -90,8 +72,6 @@ def _fallback_film(name: str, films: list[dict[str, Any]]) -> int | None:
         _title_index_cache = (sig, TitleIndex(films))
     found = _title_index_cache[1].match_strict(name)
     return to_int(found[0]["id"]) if len(found) == 1 else None
-
-
 async def _match_films(
     torrents: list[dict[str, Any]], by_hash: dict[str, dict[str, Any]], by_name: dict[str, dict[str, Any]], films: list[dict[str, Any]],
 ) -> list[dict[str, Any] | None]:
@@ -105,25 +85,17 @@ async def _match_films(
     _fallback_cache = (sig, cache)
     by_id = {to_int(i["id"]): i for i in films}
     return [film or by_id.get(cache.get(str(t.get("name") or "")) or 0) for t, film in zip(torrents, direct)]
-
-
 def tmdb_poster_path(value: Any) -> str | None:
     text = str(value or "").strip()
     if "image.tmdb.org" in text:
         text = "/" + text.rstrip("/").rsplit("/", 1)[-1]
     return text if TMDB_POSTER_PATH.fullmatch(text) else None
-
-
 def _history_tmdb_id(record: dict[str, Any]) -> int | None:
     if record.get("tmdbid"):
         return to_int(record["tmdbid"]) or None
     return (to_int(record.get("media_id")) or None) if str(record.get("media_source") or "").casefold() == "themoviedb" else None
-
-
 def _year(value: Any) -> int | None:
     return int(m.group(0)) if (m := re.match(r"(19|20)\d{2}", str(value or ""))) else None
-
-
 def _needs_lookup(cached: dict[str, Any] | None, now: datetime) -> bool:
     if cached is None:
         return True
@@ -133,8 +105,6 @@ def _needs_lookup(cached: dict[str, Any] | None, now: datetime) -> bool:
         return now - datetime.fromisoformat(cached["checked_at"]) > UNKNOWN_RETRY
     except (TypeError, ValueError):
         return True
-
-
 async def identify_torrents(torrents: list[dict[str, Any]]) -> None:
     named = {h: str(t.get("name") or "") for t in torrents if HASH_PATTERN.fullmatch(h := str(t.get("hashString") or "").lower())}
     with connect() as conn:
@@ -162,7 +132,6 @@ async def identify_torrents(torrents: list[dict[str, Any]]) -> None:
     except Exception as exc:
         event_logger().warning("downloads_step_failed", extra={"stage": "history_lookup", "error": safe_error(exc)})
     slots = asyncio.Semaphore(3)
-
     async def recognize(th: str, name: str) -> None:
         async with slots:
             try:
@@ -175,10 +144,7 @@ async def identify_torrents(torrents: list[dict[str, Any]]) -> None:
                 tmdb_id=to_int(media.get("tmdb_id")) or None if media else None, poster_path=tmdb_poster_path(media.get("poster_path")) if media else None,
                 source="recognize" if media else "none", media_type=(media_kind(media.get("type")) or ("tv" if looks_like_series(name) else None)) if media else None,
             )
-
     await asyncio.gather(*(recognize(th, n) for th, n in list(wanted.items())[:RECOGNIZE_PER_REQUEST]))
-
-
 async def enrich_torrent_media(hashes: list[str]) -> int:
     if not settings.tmdb_api_key or not hashes:
         return 0
@@ -186,7 +152,6 @@ async def enrich_torrent_media(hashes: list[str]) -> int:
         gaps = queries.torrent_media_gaps(conn, hashes)
     now, slots, filled = time.monotonic(), asyncio.Semaphore(3), 0
     wanted = [k for k in gaps if now - _enrich_tried.get(k, -ENRICH_RETRY_SECONDS) >= ENRICH_RETRY_SECONDS]
-
     async def fetch(key: tuple[str, int]) -> None:
         nonlocal filled
         kind, tmdb_id = key
@@ -200,23 +165,16 @@ async def enrich_torrent_media(hashes: list[str]) -> int:
         with connect() as conn:
             queries.fill_torrent_media(conn, gaps[key], title=title, year=_year(details.get("first_air_date") or details.get("release_date")), poster_path=tmdb_poster_path(details.get("poster_path")))
         filled += 1
-
     await asyncio.gather(*(fetch(k) for k in wanted[:ENRICH_PER_REQUEST]))
     return filled
-
-
 def _listed_movie(listed: dict[int, dict[str, Any]], entry: dict[str, Any] | None) -> dict[str, Any] | None:
     return listed.get(to_int(entry.get("tmdb_id"))) if entry and entry.get("media_type") == "movie" else None
-
-
 def _kind(torrent: dict[str, Any], film: dict[str, Any] | None, media: dict[str, Any] | None) -> str | None:
     if film:
         return "movie"
     if media and media.get("media_type") in ("movie", "tv"):
         return str(media["media_type"])
     return "tv" if looks_like_series(torrent.get("name")) else None
-
-
 def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: dict[str, Any] | None = None) -> dict[str, Any]:
     info, th = torrent_state(torrent), str(torrent.get("hashString") or "").lower()
     known = media if not film and media and media.get("title") else None
@@ -234,13 +192,9 @@ def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: d
         "ratio": round(float(ratio), 2) if isinstance(ratio, (int, float)) and ratio >= 0 else None,
         "added_at": _iso(torrent.get("addedDate")), "done_at": _iso(torrent.get("doneDate")), "error": info["error"], "tracker_error": info.get("tracker_error"),
     }
-
-
 def _read_failure(exc: Exception) -> str:
     text = str(exc).strip()
     return "读取超时（Transmission 响应太慢，可能正在忙）" if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or not text else sanitize_sensitive_text(text, 200)
-
-
 async def downloads_overview() -> dict[str, Any]:
     global _last_overview
     client = TransmissionClient()

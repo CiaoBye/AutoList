@@ -1,37 +1,27 @@
 """站点接入的底层客户端：Torznab、RSS、M-Team、NexusPHP。"""
-
 from __future__ import annotations
-
 import base64
 import html
 import json
 import re
 from typing import Any
 from urllib.parse import urljoin, urlparse, urlunparse
-
 import httpx
 from defusedxml import ElementTree
-
 from ..config import APP_VERSION, settings
 from ..outbound import safe_request
 from ..parsers import AccountTableParser, human_size_bytes, numeric_value, site_proxy
 from ..util import to_int
 from ._pool import _search_client
-
-_STOP_LABELS = (
+_STOP_PAT = "|".join(re.escape(x) for x in (
     "上传量", "上傳量", "uploaded", "下载量", "下載量", "downloaded", "分享率", "比率", "ratio",
     "魔力值", "魔力豆", "魔力", "积分", "bonus", "当前活动", "當前活動", "做种数", "做種數", "seeding",
     "邀请", "邀請", "捐赠", "捐贈", "用户组", "用戶組", "可连接", "可連接", "连接数", "連接數", "上传排行", "上傳排行",
-)
-_STOP_PAT = "|".join(re.escape(x) for x in _STOP_LABELS)
+))
 _STRIP_SCRIPT_RE = re.compile(r"(?is)<(script|style)[^>]*>.*?</\1>")
 _STRIP_TAG_RE = re.compile(r"<[^>]+>")
-
-
 def _plain_html(text: str) -> str:
     return " ".join(html.unescape(_STRIP_TAG_RE.sub(" ", _STRIP_SCRIPT_RE.sub(" ", text))).split())
-
-
 class TorznabClient:
     async def search(self, site: dict[str, Any], title: str, imdb_id: str | None = None) -> list[dict[str, Any]]:
         params: dict[str, Any] = {"t": "movie", "q": title, "apikey": site.get("api_key", "")}
@@ -51,16 +41,12 @@ class TorznabClient:
                 "publish_time": item.findtext("pubDate"), "detail_url": item.findtext("link"), "labels": [],
             })
         return results
-
-
 class RSSClient:
     async def search(self, site: dict[str, Any], title: str, imdb_id: str | None = None) -> list[dict[str, Any]]:
         feed_url = str(site.get("rss_url") or "").strip()
         if not feed_url:
             raise RuntimeError("站点未配置 RSS 地址")
-        headers = {"User-Agent": str(site.get("user_agent") or "AutoList")}
-        if site.get("cookie"):
-            headers["Cookie"] = str(site["cookie"])
+        headers = {"User-Agent": str(site.get("user_agent") or "AutoList"), **({"Cookie": str(site["cookie"])} if site.get("cookie") else {})}
         proxy = site_proxy(site)
         async with httpx.AsyncClient(timeout=to_int(site.get("timeout_seconds") or 30), follow_redirects=False, proxy=proxy) as client:
             resp = await safe_request(client, "GET", feed_url, headers=headers, label=f"站点 {site.get('name', '')} RSS 地址", proxy_mode=bool(proxy))
@@ -76,10 +62,7 @@ class RSSClient:
             enc = item.find("enclosure")
             if enc is None:
                 enc = item.find("{*}enclosure")
-            link = enc.attrib.get("url") if enc is not None else item.findtext("link")
-            if not link:
-                alink = item.find("{*}link")
-                link = alink.attrib.get("href") if alink is not None else None
+            link = (enc.attrib.get("url") if enc is not None else item.findtext("link")) or ((a := item.find("{*}link")) is not None and a.attrib.get("href"))
             if not link:
                 continue
             results.append({
@@ -89,11 +72,8 @@ class RSSClient:
                 "labels": [], "site_cookie": site.get("cookie") or "", "site_ua": headers["User-Agent"],
             })
         return results
-
     async def check(self, site: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "message": f"RSS 可用，当前匹配 {len(await self.search(site, 'AutoListConnectionProbe'))} 条探测结果"}
-
-
 class MTeamClient:
     @staticmethod
     def api_base(site: dict[str, Any]) -> str:
@@ -103,42 +83,30 @@ class MTeamClient:
             parts[0] = "api"
         host = ".".join(parts) + (f":{parsed.port}" if parsed.port else "")
         return urlunparse((parsed.scheme or "https", host, "", "", "", "")).rstrip("/")
-
     @staticmethod
     def headers(site: dict[str, Any]) -> dict[str, str]:
         return {"x-api-key": str(site.get("api_key") or ""), "Origin": str(site.get("base_url") or "").rstrip("/"), "User-Agent": str(site.get("user_agent") or f"AutoList/{APP_VERSION}")}
-
     @staticmethod
     def _require_success(body: dict[str, Any], action: str) -> None:
         code, msg = body.get("code"), str(body.get("message") or "").strip()
         if not (str(code) == "0" if code is not None else msg.upper() == "SUCCESS"):
             raise RuntimeError(msg or f"M-Team {action}失败")
-
     @staticmethod
     def _discount_parts(discount: str) -> tuple[float, bool]:
         val = str(discount or "").strip().upper()
-        double_up = val.startswith("_2X")
-        val = val.removeprefix("_2X").lstrip("_")
+        double_up, val = val.startswith("_2X"), val.removeprefix("_2X").lstrip("_")
         if val == "FREE":
             return 0.0, double_up
         m = re.fullmatch(r"PERCENT_(\d+)", val)
         return (min(0.95, max(0.05, to_int(m.group(1)) / 100)) if m else 1.0), double_up
-
     @classmethod
     def _discount_factor(cls, discount: str) -> float:
         return cls._discount_parts(discount)[0]
-
     def _parse_row(self, row: dict[str, Any], site: dict[str, Any]) -> dict[str, Any]:
         status = row.get("status") or {}
         discount = (status.get("promotionRule") or {}).get("discount") or ("FREE" if status.get("mallSingleFree") else status.get("discount")) or "NORMAL"
         factor, double_up = self._discount_parts(discount)
-        labels = list(row.get("labelsNew") or [])
-        if factor == 0:
-            labels.insert(0, "FREE")
-        elif factor < 1:
-            labels.insert(0, f"{to_int(factor * 100)}%")
-        if double_up:
-            labels.insert(0, "2X")
+        labels = (["2X"] if double_up else []) + (["FREE"] if factor == 0 else [f"{to_int(factor * 100)}%"] if factor < 1 else []) + list(row.get("labelsNew") or [])
         opts = {"method": "post", "cookie": False, "params": {"id": str(row.get("id"))}, "header": {**self.headers(site), "Content-Type": "multipart/form-data"}, "result": "data"}
         enc = base64.b64encode(json.dumps(opts).encode()).decode()
         pub = next((row.get(k) for k in ("createTime", "addedAt", "publishTime", "createdTime", "pubDate") if row.get(k) not in (None, "")), None)
@@ -151,10 +119,8 @@ class MTeamClient:
             "enclosure": f"[{enc}]{self.api_base(site)}/api/torrent/genDlToken", "labels": labels, "volume_factor": factor,
             "site_ua": site.get("user_agent") or f"AutoList/{APP_VERSION}", "publish_time": pub, "detail_url": durl,
         }
-
     async def search(self, site: dict[str, Any], title: str, imdb_id: str | None = None) -> list[dict[str, Any]]:
-        kw = f"https://www.imdb.com/title/{imdb_id}/" if imdb_id else title
-        proxy = site_proxy(site)
+        kw, proxy = f"https://www.imdb.com/title/{imdb_id}/" if imdb_id else title, site_proxy(site)
         client = _search_client(timeout=to_int(site.get("timeout_seconds") or 30), proxy=proxy)
         rows: list[dict[str, Any]] = []
         for page in range(1, 6):
@@ -168,10 +134,8 @@ class MTeamClient:
             if len(page_rows) < 100 or page >= to_int(data.get("totalPages") or 1):
                 break
         return [self._parse_row(r, site) for r in rows]
-
     async def check(self, site: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "message": f"API 可用，探测返回 {len(await self.search(site, 'AutoListConnectionProbe'))} 条"}
-
     async def account_stats(self, site: dict[str, Any]) -> dict[str, Any]:
         proxy = site_proxy(site)
         resp = await safe_request(_search_client(to_int(site.get("timeout_seconds") or 30), proxy), "POST", f"{self.api_base(site)}/api/member/profile", headers=self.headers(site), json={}, label=f"站点 {site.get('name', '')} API 地址", proxy_mode=bool(proxy))
@@ -179,21 +143,15 @@ class MTeamClient:
         body = resp.json()
         self._require_success(body, "账户统计请求")
         source = body.get("data") or {}
-
         def find(keys: set[str], value: Any = source) -> Any:
             if isinstance(value, dict):
                 for k, v in value.items():
                     if str(k).casefold() in keys and v not in (None, ""):
                         return v
-                for v in value.values():
-                    if (f := find(keys, v)) not in (None, ""):
-                        return f
-            elif isinstance(value, list):
-                for v in value:
-                    if (f := find(keys, v)) not in (None, ""):
-                        return f
+                return next((f for v in value.values() if (f := find(keys, v)) not in (None, "")), None)
+            if isinstance(value, list):
+                return next((f for v in value if (f := find(keys, v)) not in (None, "")), None)
             return None
-
         up, down = human_size_bytes(find({"uploaded", "upload", "uploadamount"})), human_size_bytes(find({"downloaded", "download", "downloadamount"}))
         if up is None or down is None:
             raise RuntimeError("M-Team 返回数据中未找到上传量或下载量")
@@ -202,50 +160,33 @@ class MTeamClient:
             "bonus": numeric_value(find({"bonus", "bonuspoints", "bonus_point"})),
             "seeding": to_int(numeric_value(find({"seeding", "seedcount", "seed_count"})) or 0),
         }
-
-
 class NexusPHPClient:
     _BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-
     async def search(self, site: dict[str, Any], title: str, imdb_id: str | None = None) -> list[dict[str, Any]]:
         from ..sites import search
         return await search(site, title, imdb_id)
-
     async def check(self, site: dict[str, Any]) -> dict[str, Any]:
         from ..sites import check
         return await check(site)
-
     @staticmethod
     def _banner_stats(text: str) -> dict[str, Any] | None:
         home_text = _plain_html(text)
-
         def val(labels: tuple[str, ...]) -> str | None:
-            pat = "|".join(re.escape(x) for x in labels)
-            m = re.search(rf"(?:{pat})(?=[\s:：\[])\s*[:：]?\s*([^\s][^<]{{0,60}}?)(?=\s*(?:{_STOP_PAT})\s*[:：\[]?|\s*$)", home_text, re.I)
+            m = re.search(rf"(?:{'|'.join(re.escape(x) for x in labels)})(?=[\s:：\[])\s*[:：]?\s*([^\s][^<]{{0,60}}?)(?=\s*(?:{_STOP_PAT})\s*[:：\[]?|\s*$)", home_text, re.I)
             return m.group(1).strip() if m else None
-
         up, down = human_size_bytes(val(("上传量", "上傳量", "uploaded"))), human_size_bytes(val(("下载量", "下載量", "downloaded")))
         if up is None or down is None:
             return None
-        return {
-            "uploaded": up, "downloaded": down, "ratio": numeric_value(val(("分享率", "比率", "ratio"))),
-            "bonus": numeric_value(val(("魔力值", "魔力豆", "魔力", "积分", "bonus"))),
-            "seeding": to_int(numeric_value(val(("当前活动", "當前活動", "做种数", "做種數", "seeding"))) or 0),
-        }
-
+        return {"uploaded": up, "downloaded": down, "ratio": numeric_value(val(("分享率", "比率", "ratio"))), "bonus": numeric_value(val(("魔力值", "魔力豆", "魔力", "积分", "bonus"))), "seeding": to_int(numeric_value(val(("当前活动", "當前活動", "做种数", "做種數", "seeding"))) or 0)}
     @staticmethod
     def _tnode_stats(data: dict[str, Any]) -> dict[str, Any] | None:
         up, down = to_int(data.get("upload") or 0), to_int(data.get("download") or 0)
-        if not up and not down:
-            return None
-        return {"uploaded": up, "downloaded": down, "ratio": (up / down) if down > 0 else None, "bonus": numeric_value(data.get("bonus")), "seeding": to_int(data.get("seeding") or 0)}
-
+        return None if (not up and not down) else {"uploaded": up, "downloaded": down, "ratio": (up / down) if down > 0 else None, "bonus": numeric_value(data.get("bonus")), "seeding": to_int(data.get("seeding") or 0)}
     async def account_stats(self, site: dict[str, Any]) -> dict[str, Any]:
         base = str(site.get("base_url") or "").rstrip("/") + "/"
         headers = {"Cookie": str(site.get("cookie") or ""), "User-Agent": str(site.get("user_agent") or self._BROWSER_UA)}
-        proxy = site_proxy(site)
+        proxy, label = site_proxy(site), f"站点 {site.get('name', '')} 地址"
         client = _search_client(timeout=to_int(site.get("timeout_seconds") or 30), proxy=proxy)
-        label = f"站点 {site.get('name', '')} 地址"
         home = await safe_request(client, "GET", base, headers=headers, label=label, proxy_mode=bool(proxy))
         home.raise_for_status()
         if banner := self._banner_stats(home.text):
@@ -266,7 +207,6 @@ class NexusPHPClient:
         parser.feed(details.text)
         values = {k: row[i + 1] for row in parser.rows for i, cell in enumerate(row[:-1]) if (k := re.sub(r"[\s:：]+", "", cell).casefold())}
         page_text = _plain_html(details.text)
-
         def match_value(labels: tuple[str, ...]) -> str | None:
             if tv := next((v for lbl, v in values.items() if any(k in lbl for k in labels)), None):
                 return tv
@@ -275,22 +215,15 @@ class NexusPHPClient:
                 if m := re.search(rx, page_text, re.I):
                     return m.group(1)
             return None
-
         up, down = human_size_bytes(match_value(("上传量", "上傳量", "uploaded"))), human_size_bytes(match_value(("下载量", "下載量", "downloaded")))
         if up is None or down is None:
             raise RuntimeError("站点账户页未找到上传量或下载量，请检查 Cookie 与 User-Agent")
-        return {
-            "uploaded": up, "downloaded": down, "ratio": numeric_value(match_value(("分享率", "比率", "ratio"))),
-            "bonus": numeric_value(match_value(("魔力值", "魔力", "积分", "bonus"))),
-            "seeding": to_int(numeric_value(match_value(("做种数", "seeding", "seedcount"))) or 0),
-        }
-
+        return {"uploaded": up, "downloaded": down, "ratio": numeric_value(match_value(("分享率", "比率", "ratio"))), "bonus": numeric_value(match_value(("魔力值", "魔力", "积分", "bonus"))), "seeding": to_int(numeric_value(match_value(("做种数", "seeding", "seedcount"))) or 0)}
     @staticmethod
     def _looks_like_login_page(response: httpx.Response) -> bool:
         if (response.url.path or "").lower().endswith(("/login.php", "/takelogin.php")):
             return True
         text = response.text[:200_000]
-        return bool(re.search(r"<input[^>]+(?:name|type)=[\"'](?:password|passwd)[\"']", text, re.I)) and (
-            bool(re.search(r"<input[^>]+name=[\"'](?:username|user|uid)[\"']", text, re.I))
-            or bool(re.search(r"<form[^>]+action=[\"'][^\"']*(?:take)?login\.php", text, re.I))
+        return bool(re.search(r"<input[^>]+(?:name|type)=[\"'](?:password|passwd)[\"']", text, re.I)) and bool(
+            re.search(r"<input[^>]+name=[\"'](?:username|user|uid)[\"']", text, re.I) or re.search(r"<form[^>]+action=[\"'][^\"']*(?:take)?login\.php", text, re.I)
         )

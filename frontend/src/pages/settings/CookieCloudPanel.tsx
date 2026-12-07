@@ -2,12 +2,10 @@ import { formatTime } from "../../format";
 import type { SettingsHealth } from "./health";
 import { DirtyNote, ProviderBadge, SecretField, useAction, useProviderTest } from "./shared";
 import { useSettingsDraft } from "./useSettingsForm";
-
 const FIELDS = ["cookiecloud_url", "cookiecloud_key", "cookiecloud_password", "cookiecloud_interval_minutes"];
 const INTERVALS = [[60, "每小时"], [360, "每 6 小时"], [1440, "每天（默认）"], [0, "不定时，只在 Cookie 失效或手动同步时"]] as const;
 export const pullLabel = (m: number): string => m <= 0 ? "只在 Cookie 失效或手动同步时拉取" : m % 1440 === 0 ? `每 ${m / 1440} 天拉取` : m % 60 === 0 ? `每 ${m / 60} 小时拉取` : `每 ${m} 分钟拉取`;
 const ORIGIN_SHORT: Record<string, string> = { schedule: "定时", expired: "失效后补拉", manual: "手动" };
-
 export function CookieCloudPanel({ health, open }: { health: SettingsHealth; open: boolean }) {
   const { form, set, cleared, toggleClear, configured, dirty, save, reset } = useSettingsDraft(FIELDS, health.settings);
   const { results, testing, test } = useProviderTest();
@@ -24,7 +22,6 @@ export function CookieCloudPanel({ health, open }: { health: SettingsHealth; ope
     missing.length ? `${missing.join("、")} 不在 CookieCloud 中` : "",
   ].filter(Boolean).join(" · ");
   const clearingUrl = cleared.includes("cookiecloud_url");
-
   return (
     <section class="card cc-strip" aria-labelledby="cookiecloud-title">
       <div class="cc-strip-main">

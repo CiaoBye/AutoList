@@ -1,11 +1,7 @@
 """动态：提交、寻片、识别、Emby 刷新、同步通知与少量设置变更，按时间倒序。"""
-
 from __future__ import annotations
-
 from typing import Any
-
 from fastapi import APIRouter, HTTPException
-
 from ..database import connect
 from ..queries import timeline as queries
 from ..queries.films import film_item
@@ -13,7 +9,6 @@ from ..responses import Timeline
 from ..security import sanitize_sensitive_text
 from ..util import json_ids, to_int
 from .logs import log_events
-
 router = APIRouter()
 TIMELINE_LOG_EVENTS = {
     "playlist_imported": "导入片单", "site_added": "新增站点", "site_updated": "更新站点", "site_deleted": "删除站点",
@@ -24,12 +19,8 @@ TASK_STATUS_TEXT = {
     "failed": "失败", "cancelled": "已取消", "interrupted": "服务重启中断", "archived": "已归档",
 }
 TASK_LEVEL = {"completed": "success", "partial": "warning", "failed": "error", "interrupted": "warning", "cancelled": "info"}
-
-
 def _film_name(row: Any) -> str:
     return str(row["tmdb_title"] or row["chinese_title"] or row["original_title"] or "未知影片")
-
-
 def _timeline_db_events(conn: Any, limit: int) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for r in queries.recent_submissions(conn, limit):
@@ -65,8 +56,6 @@ def _timeline_db_events(conn: Any, limit: int) -> list[dict[str, Any]]:
         level = {"success": "success", "error": "error", "warning": "warning"}.get(str(r["level"]), "info")
         events.append({"id": f"notice-{r['id']}", "at": r["created_at"], "kind": "notice", "level": level, "title": str(r["title"]), "detail": sanitize_sensitive_text(r["message"] or "", 300), "film_id": None})
     return events
-
-
 async def _timeline_log_events(limit: int) -> list[dict[str, Any]]:
     return [
         {
@@ -77,8 +66,6 @@ async def _timeline_log_events(limit: int) -> list[dict[str, Any]]:
         for i, ev in enumerate(await log_events(limit=min(500, limit * 3)))
         if (name := str(ev.get("event") or "")) in TIMELINE_LOG_EVENTS
     ]
-
-
 @router.get("/api/timeline", response_model=Timeline)
 async def timeline(type: str = "all", film_id: int | None = None, limit: int = 120) -> dict[str, Any]:
     if type not in {"all", "films", "system"}:

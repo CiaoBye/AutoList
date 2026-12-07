@@ -6,7 +6,6 @@ import { formatTime } from "../../format";
 import { storageGet, storageSet, useAction, useLoad, useToast } from "../../hooks";
 import type { SyncStatus, SyncWebhooks } from "../../types";
 import { CardHead, SectionHead } from "./shared";
-
 type Source = "transmission" | "moviepilot" | "emby";
 const BASE_KEY = "autolist.sync-base";
 const DEFAULT_BASE = "http://Autolist:8080";
@@ -19,14 +18,12 @@ const KIND_LABELS: Record<string, string> = { added: "添加下载", done: "下�
 const mask = (url: string) => url.replace(/(token=)[^&]+/, "$1••••••••");
 const script = (event: "added" | "done", url: string) =>
   `#!/bin/sh\n# 通知 AutoList：Transmission 里有种子${event === "added" ? "添加" : "下载完成"}，让它立即同步状态（失败不影响 Transmission）。\ncurl -s -m 5 -X POST --data-urlencode "event=${event}" --data-urlencode "hash=$TR_TORRENT_HASH" "${url}" >/dev/null 2>&1 &\nexit 0\n`;
-
 export function SyncSettings() {
   const toast = useToast();
   const status = useLoad<SyncStatus>((signal) => api<SyncStatus>("/api/sync/status", { signal }), [], () => 15000, "sync-status");
   const hooks = useLoad<SyncWebhooks>((signal) => api<SyncWebhooks>("/api/sync/webhooks", { signal, timeoutMs: 15000 }), [], undefined, "sync-webhooks");
   const [base, setBase] = useState(() => storageGet(BASE_KEY) || DEFAULT_BASE);
   const { busy: resetting, run } = useAction();
-
   const updateBase = (value: string) => { setBase(value); storageSet(BASE_KEY, value.trim() || DEFAULT_BASE); };
   const fullUrl = (source: Source) => { const p = hooks.data?.paths[source]; return p ? `${(base.trim() || DEFAULT_BASE).replace(/\/+$/, "")}${p}` : ""; };
   const copy = async (text: string, label: string) => {
@@ -37,7 +34,6 @@ export function SyncSettings() {
     if (await confirmDialog({ title: "重置事件密钥？", message: "Transmission 脚本、Emby 与 MoviePilot 里填的旧地址会立即失效，需要重新填写。", confirmText: "重置", danger: true }))
       void run(() => api<SyncWebhooks>("/api/sync/token/reset", { method: "POST" }), "密钥已重置，请更新三处的地址", () => hooks.reload());
   };
-
   const last = status.data?.last;
   const hookState = hooks.data?.transmission_hooks;
   return (
@@ -61,7 +57,6 @@ export function SyncSettings() {
           );
         })}
       </section>
-
       <section class="card setting-card" aria-labelledby="sync-hooks">
         <CardHead id="sync-hooks" title="事件地址" />
         <label class="setting-row sync-base">

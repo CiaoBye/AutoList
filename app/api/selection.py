@@ -1,14 +1,10 @@
 """待入馆清单：加入与移出候选、查看清单、统一提交到 MoviePilot。"""
-
 from __future__ import annotations
-
 import asyncio
 import time
 from typing import Any
-
 import httpx
 from fastapi import APIRouter, HTTPException
-
 from ..candidate_policy import exclusion_overridable, short_exclusion_reason
 from ..clients import EmbyClient, MoviePilotClient
 from ..config import settings
@@ -28,15 +24,12 @@ from ..sites.engine import verify_and_refresh
 from ..sites.nexusphp import is_signed_download
 from ..state import forget_raw_candidate, prune_raw_candidates, raw_candidates, selection_submit_lock
 from ..util import first_value, resource_fingerprint, to_int
-
 router = APIRouter()
 COOKIE_ADAPTERS = {"nexusphp", "rss"}
 SITE_DELETED_REASON = "种子已被站点删除"
 CONFIRM_ATTEMPTS = 3
 CONFIRM_WAIT_SECONDS = 6
 _PLAYLIST_FIELDS = ("imdb_id", "original_title", "chinese_title", "year", "tmdb_id", "tmdb_title", "tmdb_original_title", "tmdb_year", "tmdb_imdb_id")
-
-
 def _moviepilot_success(response: Any) -> bool:
     if not isinstance(response, dict):
         return False
@@ -46,25 +39,17 @@ def _moviepilot_success(response: Any) -> bool:
     if isinstance(val, (int, float)):
         return val == 1
     return str(val or "").strip().casefold() in {"true", "1", "yes", "ok", "success"}
-
-
 def _candidate_site(torrent: dict[str, Any], site_name: str, sites: list[dict[str, Any]]) -> dict[str, Any] | None:
     sid = to_int(torrent.get("_site_id") or 0)
     return next((s for s in sites if sid and to_int(s["id"]) == sid), None) or next((s for s in sites if str(s["name"]) == site_name), None)
-
-
 def _submission_torrent(torrent: dict[str, Any], site: dict[str, Any] | None) -> dict[str, Any]:
     payload = dict(torrent)
     if site and str(site.get("adapter")) in COOKIE_ADAPTERS:
         payload["site_cookie"] = str(site.get("cookie") or "")
         payload["site_ua"] = str(site.get("user_agent") or payload.get("site_ua") or "")
     return payload
-
-
 def _is_timeout(exc: BaseException) -> bool:
     return isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException))
-
-
 async def _confirm_added_in_transmission(film: dict[str, Any], candidate: Any, known_hashes: set[str], submit_started: float) -> str | None:
     cname = normalized_download_name(candidate["title"])
     for attempt in range(CONFIRM_ATTEMPTS):
@@ -82,8 +67,6 @@ async def _confirm_added_in_transmission(film: dict[str, Any], candidate: Any, k
             if (cname and normalized_download_name(name) == cname) or torrent_matches_item(film, name):
                 return th
     return None
-
-
 def _matches_active_torrent(candidate: Any, item: dict[str, Any], active_torrents: list[dict[str, Any]]) -> bool:
     cname = normalized_download_name(candidate["title"])
     for t in active_torrents:
@@ -91,12 +74,8 @@ def _matches_active_torrent(candidate: Any, item: dict[str, Any], active_torrent
         if (cname and normalized_download_name(raw_name) == cname) or torrent_matches_item(item, raw_name):
             return True
     return False
-
-
 def _playlist_item_from_candidate(c: Any, *, prefix: str = "playlist_") -> dict[str, Any]:
     return {"id": c["playlist_snapshot_id"] if prefix else c["playlist_item_id"], **{f: c[f"{prefix}{f}"] for f in _PLAYLIST_FIELDS}}
-
-
 @router.post("/api/selection/items/{candidate_id}", response_model=SelectionToggled)
 async def toggle_selection(candidate_id: str, force: bool = False) -> dict[str, Any]:
     prune_raw_candidates()
@@ -123,8 +102,6 @@ async def toggle_selection(candidate_id: str, force: bool = False) -> dict[str, 
             raise HTTPException(422, "该发布已在待入馆清单中（相同影片与站点），请先移除现有条目")
         queries.add_to_selection(conn, candidate_id)
         return {"candidate_id": candidate_id, "in_selection": True}
-
-
 @router.get("/api/selection", response_model=list[SelectionItem])
 async def selection() -> list[dict[str, Any]]:
     prune_raw_candidates()
@@ -140,20 +117,14 @@ async def selection() -> list[dict[str, Any]]:
         item["context_available"] = item["id"] in raw_candidates
         item["downloading"] = bool(active) and item["library_state"] != "in_library" and _matches_active_torrent(item, _playlist_item_from_candidate(item, prefix=""), active)
     return items
-
-
 def _cancel_prechecks(prechecks: dict[str, tuple[Any, Any]]) -> None:
     for pair in prechecks.values():
         for task in pair:
             if task is not None and not task.done():
                 task.cancel()
-
-
 def _drop_from_selection(candidate_id: str) -> None:
     with connect() as conn:
         queries.remove_from_selection(conn, candidate_id)
-
-
 async def _check_emby(emby: EmbyClient, c: Any) -> str:
     try:
         st, _, _ = await library_details(
@@ -163,8 +134,6 @@ async def _check_emby(emby: EmbyClient, c: Any) -> str:
         return st
     except Exception:
         return "unknown"
-
-
 async def _check_site(c: Any, raw: dict[str, Any], site: dict[str, Any] | None) -> tuple[bool | None, dict[str, Any], str | None]:
     if not site or str(site.get("adapter")) != "nexusphp":
         return True, raw, None
@@ -179,13 +148,9 @@ async def _check_site(c: Any, raw: dict[str, Any], site: dict[str, Any] | None) 
         return present, raw, None
     except Exception as exc:
         return None, raw, f"无法确认种子仍在{site['name']}：{safe_error(exc, 200)}"
-
-
 @router.get("/api/selection/submit-status", response_model=SubmitStatus)
 async def submit_status() -> dict[str, Any]:
     return {"running": selection_submit_lock.locked()}
-
-
 @router.post("/api/selection/submit", response_model=SubmitResult)
 async def submit_selection() -> dict[str, Any]:
     prune_raw_candidates()
@@ -198,11 +163,9 @@ async def submit_selection() -> dict[str, Any]:
         if not rows:
             raise HTTPException(422, "待入馆清单为空")
         emby, gate, prechecks = EmbyClient(), asyncio.Semaphore(4), {}
-
         async def limited(fn: Any, *args: Any) -> Any:
             async with gate:
                 return await fn(*args)
-
         for cand in rows:
             if raw_early := raw_candidates.get(cand["id"]):
                 site_early = _candidate_site(raw_early.get("torrent") or {}, str(cand["site_name"] or ""), sites)

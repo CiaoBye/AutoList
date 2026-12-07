@@ -9,7 +9,6 @@ import type { CookieCloudSynced, MoviePilotSitesSynced, Site, SiteCheck, SiteChe
 import { CookieCloudPanel } from "./CookieCloudPanel";
 import type { SettingsHealth } from "./health";
 import { SectionHead, SwitchRow, TextField } from "./shared";
-
 const ADAPTER_LABELS: Record<string, string> = { mteam: "M-Team API", rss: "RSS 订阅", torznab: "Torznab" };
 const PROFILE_LABELS: Record<string, string> = { nexusphp: "NexusPHP 页面", alt_layout: "NexusPHP 页面（专用规则）", official_api_site: "官方 API" };
 const CONNECTION: Record<string, { label: string; className: string }> = {
@@ -24,21 +23,18 @@ const FILTERS: { id: Filter; label: string; dot?: string }[] = [
   { id: "empty", label: "搜不到", dot: "dot-warn" }, { id: "disabled", label: "已停用" },
 ];
 const VIEW_KEY = "autolist.sites-view";
-
 const participates = (s: Site) => Boolean(s.enabled && s.search_enabled);
 const matchesFilter = (s: Site, f: Filter) =>
   f === "search" ? participates(s) : f === "error" ? s.enabled && s.last_status === "error" : f === "empty" ? s.enabled && s.last_status === "empty" : f === "disabled" ? !participates(s) : true;
 const domain = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const parseLabel = (s: Site) => (s.adapter === "nexusphp" ? PROFILE_LABELS[s.profile] || s.profile : ADAPTER_LABELS[s.adapter] || s.adapter);
 const officialApi = (s: Site) => s.adapter === "nexusphp" && s.profile === "official_api_site";
-
 interface SiteForm {
   name: string; base_url: string; api_key: string; cookie: string; user_agent: string; priority: string; timeout_seconds: string;
   rss_url: string; icon_url: string; proxy: boolean; enabled: boolean; search_enabled: boolean; supplement_only: boolean;
   limit_interval: string; limit_count: string; limit_gap: string;
 }
 type Secrets = { cookie: string; api_key: string; rss_url: string };
-
 const emptyForm = (): SiteForm => ({
   name: "", base_url: "", api_key: "", cookie: "", user_agent: "", priority: "100", timeout_seconds: "30",
   rss_url: "", icon_url: "", proxy: true, enabled: true, search_enabled: true, supplement_only: false, limit_interval: "", limit_count: "", limit_gap: "",
@@ -53,7 +49,6 @@ const formFromSite = (s: Site): SiteForm => ({
 });
 const positiveOrNull = (v: string) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= 1 ? n : null; };
 const nonNegativeOrNull = (v: string) => { if (v.trim() === "") return null; const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= 0 ? Math.min(3600, n) : null; };
-
 const sitePayload = (f: SiteForm, site: Site | null, base: Secrets) => {
   const changed = (k: keyof Secrets) => f[k].trim() !== base[k];
   const cleared = (k: keyof Secrets) => f[k].trim() === "" && base[k] !== "";
@@ -67,7 +62,6 @@ const sitePayload = (f: SiteForm, site: Site | null, base: Secrets) => {
     clear_api_key: cleared("api_key"), clear_cookie: cleared("cookie"), clear_rss_url: cleared("rss_url"),
   };
 };
-
 const testNote = (s: Site) => {
   if (!s.last_tested_at) return { text: "尚未检测", title: "" };
   const when = `检测于 ${formatTime(s.last_tested_at)}`;
@@ -82,7 +76,6 @@ const cookieNote = (s: Site, missing: string[]) => {
 };
 const SiteIcon = ({ site }: { site: Site | null }) =>
   site ? <img class="site-icon" src={site.icon_endpoint} alt="" width="28" height="28" loading="lazy" /> : <span class="site-icon" aria-hidden="true" />;
-
 function SiteDrawer({ site, onClose, onSaved }: { site: Site | null; onClose: () => void; onSaved: (id?: number) => Promise<void> }) {
   const baseSecrets = useRef<Secrets>({ cookie: "", api_key: "", rss_url: "" });
   const [secretsReady, setSecretsReady] = useState(!site);
@@ -93,7 +86,6 @@ function SiteDrawer({ site, onClose, onSaved }: { site: Site | null; onClose: ()
   const closeRef = useRef<HTMLButtonElement>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
-
   const loadSecrets = async () => {
     if (!site) return;
     try {
@@ -109,19 +101,16 @@ function SiteDrawer({ site, onClose, onSaved }: { site: Site | null; onClose: ()
     if (!resetPending || !site) return;
     setForm({ ...formFromSite(site), ...baseSecrets.current }); setResetPending(false); setSecretsReady(false); void loadSecrets();
   }, [site]);
-
   const close = async () => {
     if (dirtyRef.current && !(await confirmDialog({ title: "放弃未保存的修改？", message: "站点有未保存的修改，关闭后会丢失。", confirmText: "放弃并关闭", danger: true }))) return;
     onClose();
   };
   useEscClose(() => void close());
-
   const set = <K extends keyof SiteForm>(name: K, value: SiteForm[K]) => setForm((c) => ({ ...c, [name]: value }));
   const valid = Boolean(form.name.trim() && form.base_url.trim());
   const limitOn = form.limit_interval.trim() !== "" || form.limit_gap.trim() !== "";
   const account = site?.account_stats;
   const conn = site ? CONNECTION[site.last_status] || CONNECTION.untested : null;
-
   const submit = (e: Event) => {
     e.preventDefault();
     if (!valid) return;
@@ -133,7 +122,6 @@ function SiteDrawer({ site, onClose, onSaved }: { site: Site | null; onClose: ()
       async () => { setResetPending(true); await onSaved(savedId); },
     );
   };
-
   return (
     <DrawerLayer>
       <button class="drawer-backdrop" type="button" aria-label="关闭站点编辑" tabIndex={-1} onClick={close} />
@@ -238,7 +226,6 @@ function SiteDrawer({ site, onClose, onSaved }: { site: Site | null; onClose: ()
     </DrawerLayer>
   );
 }
-
 function SiteCard({ site, maxUp, maxDown, busy, missing, onEdit, onToggle, onCheck, onReload }: {
   site: Site; maxUp: number; maxDown: number; busy: boolean; missing: string[]; onEdit: () => void; onToggle: () => void; onCheck: () => void; onReload: () => void;
 }) {
@@ -292,7 +279,6 @@ function SiteCard({ site, maxUp, maxDown, busy, missing, onEdit, onToggle, onChe
     </article>
   );
 }
-
 export function Sites({ health }: { health: SettingsHealth }) {
   const sites = health.sites;
   const [filter, setFilter] = useState<Filter>("all");
@@ -303,7 +289,6 @@ export function Sites({ health }: { health: SettingsHealth }) {
   const { busy, run } = useAction();
   const [ccOpen, setCcOpen] = useState(false);
   const missing = health.cookiecloud.data?.last_sync?.missing || [];
-
   const syncAll = () => void run(
     async () => {
       const parts: string[] = [];
@@ -318,7 +303,6 @@ export function Sites({ health }: { health: SettingsHealth }) {
     (m) => m,
     async () => { await sites.reload(); await health.cookiecloud.reload(); },
   );
-
   const needle = query.trim().toLowerCase();
   const all = sites.data || [];
   const list = all.filter((s) => matchesFilter(s, filter) && (!needle || s.name.toLowerCase().includes(needle) || s.base_url.toLowerCase().includes(needle)))
@@ -333,7 +317,6 @@ export function Sites({ health }: { health: SettingsHealth }) {
     s.search_enabled ? `${s.name} 不再参与搜索` : `${s.name} 已参与搜索`,
     () => sites.reload(),
   );
-
   return (
     <div class="settings-form">
       <SectionHead title="站点" actions={

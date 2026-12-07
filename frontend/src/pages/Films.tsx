@@ -12,7 +12,6 @@ import { ISSUE_LABELS, STATUS_LABELS, UPGRADE_ISSUES } from "../status";
 import type { FilmIssue, FilmPage, FilmsUpgradeStarted, FilmStatus, SearchTaskStarted } from "../types";
 import { FilmDrawer } from "./FilmDrawer";
 import { startBatchSearch } from "./Home";
-
 const PAGE_SIZE = 120;
 const ALWAYS_SHOWN: FilmStatus[] = ["missing", "in_library"];
 const FILTER_ORDER: FilmStatus[] = ["missing", "candidates", "selected", "searching", "downloading", "in_library", "unrecognized", "unchecked"];
@@ -20,7 +19,6 @@ const ISSUES: FilmIssue[] = ["no_eligible", "submit_failed", "context_expired", 
 const UPGRADE_BATCH_MAX = 20;
 const TIERS = ["2160", "1080", "720", "480", "unknown"] as const;
 type View = "grid" | "list";
-
 export function Films({ route }: { route: Route }) {
   const toast = useToast();
   const { busy, run } = useAction();
@@ -36,11 +34,9 @@ export function Films({ route }: { route: Route }) {
   const [range, setRange] = useState({ start: "", end: "" });
   const [picked, setPicked] = useState<number[]>([]);
   const debounce = useRef<number | undefined>(undefined);
-
   const params = { playlist: showAll ? "all" : playlist, status: status === "all" ? null : status, q: query || null, view: view === "grid" ? null : view };
   const listHref = (overrides: Record<string, string | number | null>) => href("/films", { ...params, page: page > 1 ? page : null, ...overrides });
   const paramsRef = useRef(params); paramsRef.current = params;
-
   const films = useLoad<FilmPage>(
     (signal) => {
       const search = new URLSearchParams({ status, page: String(page), page_size: String(PAGE_SIZE) });
@@ -52,7 +48,6 @@ export function Films({ route }: { route: Route }) {
     (d) => (d && d.counts.searching > 0 ? 5000 : null),
     `films:${playlist}:${status}:${query}:${page}`,
   );
-
   useEffect(() => setDraft(query), [query]);
   useEffect(() => () => window.clearTimeout(debounce.current), []);
   useEffect(() => {
@@ -64,12 +59,10 @@ export function Films({ route }: { route: Route }) {
     const first = films.data?.playlists[0]?.id;
     if (!showAll && !playlist && first) { rememberCurrentPlaylist(first); navigate(href("/films", { ...params, playlist: first, page: null }), true); }
   }, [films.data, showAll, playlist]);
-
   const onSearchInput = (value: string) => {
     setDraft(value); window.clearTimeout(debounce.current);
     debounce.current = window.setTimeout(() => navigate(href("/films", { ...paramsRef.current, q: value.trim() || null, page: null }), true), 300);
   };
-
   const data = films.data;
   const playlistId = playlist ? Number(playlist) : data?.playlists[0]?.id ?? null;
   const counts = data?.counts;
@@ -81,7 +74,6 @@ export function Films({ route }: { route: Route }) {
     : status.startsWith("watch:") ? { label: status === "watch:watched" ? "已看" : "未看", count: counts[status] ?? 0 }
     : status.startsWith("tier:") ? { label: status === "tier:unknown" ? "画质 未知" : `画质 ${status.slice(5)}p`, count: counts[status] ?? 0 }
     : null;
-
   const runRange = (e: Event) => {
     e.preventDefault();
     const start = Number(range.start), end = Number(range.end || range.start);
@@ -89,7 +81,6 @@ export function Films({ route }: { route: Route }) {
     if (end < start) { toast.show("结束序号不能小于起始序号"); return; }
     void run(() => api<SearchTaskStarted>("/api/search-tasks", { method: "POST", body: { playlist_id: playlistId, scope: "range", range_start: start, range_end: end } }), (r) => `已开始为序号 ${start}–${end} 寻片（${r.total} 部）`, () => films.reload());
   };
-
   const upgradeMode = status === "issue:upgradable";
   const pageIds = data?.items.map((f) => f.id) ?? [];
   const selected = picked.filter((id) => pageIds.includes(id));
@@ -98,7 +89,6 @@ export function Films({ route }: { route: Route }) {
     setPicked((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   };
   const openFilm = (id: number) => navigate(href(`/films/${id}`, { ...params, page: page > 1 ? page : null }));
-
   return (
     <main class="page">
       <div class="page-head">
@@ -117,7 +107,6 @@ export function Films({ route }: { route: Route }) {
           {(counts?.searching ?? 0) > 0 ? "寻片进行中" : "为缺片寻片"}
         </button>
       </div>
-
       <div class="toolbar films-toolbar">
         {counts ? (
           <div class="chips" role="group" aria-label="按状态筛选">
@@ -162,7 +151,6 @@ export function Films({ route }: { route: Route }) {
           <button type="button" aria-pressed={view === "list"} onClick={() => navigate(listHref({ view: "list" }), true)}>列表</button>
         </div>
       </div>
-
       {films.error && !data ? <ErrorNotice message={`片单读取失败：${films.error.message}`} onRetry={() => void films.reload()} /> : null}
       {!data && !films.error ? <><p class="visually-hidden">正在读取片单……</p><PosterSkeletons count={24} /></> : null}
       {data && !data.items.length ? (
@@ -173,7 +161,6 @@ export function Films({ route }: { route: Route }) {
             : <button class="btn btn-primary" type="button" onClick={() => setImporting(true)}>导入片单</button>}
         </EmptyState>
       ) : null}
-
       {data && upgradeMode && data.items.length ? (
         <div class="upgrade-bar" role="group" aria-label="批量升级">
           <span class="muted">画质低于 2160p 的已入馆影片 · 最多选 {UPGRADE_BATCH_MAX} 部</span>
@@ -188,7 +175,6 @@ export function Films({ route }: { route: Route }) {
           </span>
         </div>
       ) : null}
-
       {data && data.items.length && view === "grid" ? (
         <div class="film-wall">
           {data.items.map((f) => (
@@ -205,7 +191,6 @@ export function Films({ route }: { route: Route }) {
           ))}
         </div>
       ) : null}
-
       {data && data.items.length && view === "list" ? (
         <table class="film-table">
           <thead><tr>{upgradeMode ? <th scope="col"><span class="visually-hidden">选择</span></th> : null}<th scope="col">序号</th><th scope="col">影片</th><th scope="col">年份</th><th scope="col" class="col-optional">IMDb</th><th scope="col">{upgradeMode ? "现有画质" : "状态"}</th></tr></thead>
@@ -223,7 +208,6 @@ export function Films({ route }: { route: Route }) {
           </tbody>
         </table>
       ) : null}
-
       {data && data.pages > 1 ? (
         <nav class="pager" aria-label="分页">
           <span class="muted">第 {data.page} / {data.pages} 页 · 共 {data.total} 部</span>
@@ -233,7 +217,6 @@ export function Films({ route }: { route: Route }) {
           </span>
         </nav>
       ) : null}
-
       {importing ? (
         <ImportDialog onClose={() => setImporting(false)} onImported={(r) => {
           toast.show(r.recognition_task_id ? `已导入 ${r.count} 部，开始识别 TMDB` : `已导入 ${r.count} 部${r.recognition_note ? `：${r.recognition_note}` : ""}`);

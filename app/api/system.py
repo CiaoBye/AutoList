@@ -1,16 +1,12 @@
 """AutoList HTTP routes for system health, settings, config, and static shell."""
-
 from __future__ import annotations
-
 import asyncio
 import json
 import time
 from pathlib import Path
 from typing import Any, Literal
-
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-
 from .. import state
 from ..candidate_policy import normalized_policy, release_group_catalog
 from ..clients import EmbyClient, FanartClient, MoviePilotClient, TMDBClient, TransmissionClient
@@ -24,7 +20,6 @@ from ..security import safe_error
 from ..services.cookiecloud import cookiecloud_configured, cookiecloud_key_valid, failure_count, fetch_cookiecloud, pull_interval_minutes, reset_pull_clock, retry_in_minutes
 from ..services.recognition import analyze_candidate
 from ..state import scheduler_health
-
 router = APIRouter()
 _connection_cache: tuple[float, dict[str, Any]] | None = None
 CONNECTION_CACHE_TTL_SECONDS = 30
@@ -37,8 +32,6 @@ RUNTIME_SETTING_CLEAR_FIELDS = {f: f"clear_{f}" for f in _CLEARABLE}
 SECRET_SETTING_FIELDS = ("mp_api_key", "emby_api_key", "tmdb_api_key", "fanart_api_key", "mdblist_api_key", "cookiecloud_key", "cookiecloud_password", "ai_api_key", "tr_password")
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 UI_INDEX = _STATIC_DIR / "ui" / "index.html"
-
-
 @router.get("/api/health")
 async def health() -> dict[str, Any]:
     scheduler = scheduler_health()
@@ -47,8 +40,6 @@ async def health() -> dict[str, Any]:
         "access_token_strength": access_token_strength(), "access_token_strength_enforced": access_token_strength_enforced(),
         "scheduler": scheduler, "scheduler_ok": scheduler["ok"],
     }
-
-
 @router.get("/api/cookiecloud/status", response_model=CookieCloudStatus)
 async def cookiecloud_status() -> dict[str, Any]:
     return {
@@ -56,8 +47,6 @@ async def cookiecloud_status() -> dict[str, Any]:
         "url": public_endpoint_url(settings.cookiecloud_url), "pull_interval_minutes": pull_interval_minutes(),
         "last_sync": dict(state.last_cookie_sync) or None, "failing_count": failure_count(), "retry_in_minutes": retry_in_minutes(),
     }
-
-
 def _runtime_setting_clear_values(raw_payload: dict[str, Any]) -> dict[str, str]:
     nested = raw_payload.get("clear") or {}
     if not isinstance(nested, dict):
@@ -73,8 +62,6 @@ def _runtime_setting_clear_values(raw_payload: dict[str, Any]) -> dict[str, str]
     if unknown := set(nested) - set(RUNTIME_SETTING_CLEAR_FIELDS) - set(RUNTIME_SETTING_CLEAR_FIELDS.values()):
         raise HTTPException(422, f"不支持清除设置：{', '.join(sorted(str(i) for i in unknown))}")
     return cleared
-
-
 async def _check_provider(client: Any, timeout: float = 6) -> dict[str, Any]:
     try:
         return await asyncio.wait_for(client.check(), timeout=timeout)
@@ -82,8 +69,6 @@ async def _check_provider(client: Any, timeout: float = 6) -> dict[str, Any]:
         return {"ok": False, "configured": True, "message": "连接检测超时"}
     except Exception as exc:
         return {"ok": False, "configured": True, "message": safe_error(exc)}
-
-
 @router.get("/api/connection", response_model=ConnectionStatus, response_model_exclude_unset=True)
 async def connection(force_refresh: bool = False) -> dict[str, Any]:
     global _connection_cache
@@ -95,18 +80,12 @@ async def connection(force_refresh: bool = False) -> dict[str, Any]:
     payload = {"ok": ok, "providers": results, "message": "核心服务正常" if ok else "核心服务需要配置", "version": APP_VERSION}
     _connection_cache = (time.monotonic(), payload)
     return payload
-
-
 @router.get("/api/config", response_model=dict[str, str])
 async def get_config() -> dict[str, str]:
     return config_values()
-
-
 @router.get("/api/settings", response_model=PublicSettings)
 async def get_runtime_settings() -> dict[str, Any]:
     return settings.public_values()
-
-
 @router.put("/api/settings", response_model=PublicSettings)
 async def put_runtime_settings(payload: RuntimeSettingsPayload, request: Request) -> dict[str, Any]:
     global _connection_cache
@@ -138,8 +117,6 @@ async def put_runtime_settings(payload: RuntimeSettingsPayload, request: Request
     event_logger().info("settings_saved", extra={"detail": "系统配置已保存"})
     _connection_cache = None
     return settings.public_values()
-
-
 @router.post("/api/settings/test", response_model=dict[str, ProviderCheck], response_model_exclude_unset=True)
 async def test_runtime_settings(provider: Literal["tmdb", "fanart", "emby", "transmission", "moviepilot", "cookiecloud"] | None = None) -> dict[str, Any]:
     if provider == "cookiecloud":
@@ -156,8 +133,6 @@ async def test_runtime_settings(provider: Literal["tmdb", "fanart", "emby", "tra
         return {provider: await _check_provider(cls())}
     connected, fanart = await asyncio.gather(connection(force_refresh=True), _check_provider(FanartClient()))
     return {**connected["providers"], "fanart": fanart}
-
-
 @router.put("/api/config")
 async def put_config(payload: ConfigPayload) -> dict[str, str]:
     raw = payload.model_dump(exclude_none=True)
@@ -169,8 +144,6 @@ async def put_config(payload: ConfigPayload) -> dict[str, str]:
         raw["candidate_limit"] = raw["candidate_policy"]["candidate_limit"]
     save_config({k: json_value(v) if k in {"scoring_policy", "candidate_policy"} else str(v) for k, v in raw.items()})
     return config_values()
-
-
 @router.post("/api/config/score-preview", response_model=CandidateAnalysis)
 async def score_preview(payload: ScorePreviewPayload) -> dict[str, Any]:
     config = config_values()
@@ -180,8 +153,6 @@ async def score_preview(payload: ScorePreviewPayload) -> dict[str, Any]:
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, safe_error(exc)) from exc
     return analyze_candidate(payload.title, 0, config, {"seeders": payload.seeders, "volume_factor": payload.volume_factor})
-
-
 @router.get("/api/config/release-groups", response_model=ReleaseGroupCatalog)
 async def release_groups() -> dict[str, Any]:
     try:
@@ -189,20 +160,14 @@ async def release_groups() -> dict[str, Any]:
     except (TypeError, json.JSONDecodeError):
         policy = normalized_policy({})
     return release_group_catalog(policy)
-
-
 @router.get("/")
 async def index() -> Response:
     if not UI_INDEX.is_file():
         return Response("界面尚未构建：请在 frontend/ 目录执行 npm ci && npm run build，或使用包含前端构建阶段的镜像。", status_code=503, media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
     return FileResponse(UI_INDEX, headers={"Cache-Control": "no-cache, must-revalidate"})
-
-
 @router.get("/manifest.webmanifest", include_in_schema=False)
 async def manifest() -> FileResponse:
     return FileResponse(_STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json", headers={"Cache-Control": "no-cache, must-revalidate"})
-
-
 @router.get("/favicon.ico", include_in_schema=False)
 async def favicon() -> FileResponse:
     return FileResponse(_STATIC_DIR / "favicon.svg", media_type="image/svg+xml", headers={"Cache-Control": "no-cache, must-revalidate"})

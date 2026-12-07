@@ -4,9 +4,7 @@ import { href, navigate } from "../router";
 import type { FilmPage } from "../types";
 import { Poster } from "./Poster";
 import { StatusBadge } from "./StatusBadge";
-
 export const OPEN_SEARCH_EVENT = "autolist:search";
-
 const PAGES = [
   ["藏馆", "/", "藏馆 首页 home"], ["书目", "/films", "书目 影片 片单 films"], ["遴选", "/pick", "遴选 挑选 候选 pick"],
   ["在途", "/downloads", "在途 下载 downloads"], ["补全", "/complete", "补全 系列 续集 导演 全集 complete"], ["馆志", "/timeline", "馆志 动态 timeline"],
@@ -15,9 +13,7 @@ const PAGES = [
   ["馆务 · 馆规", "/settings/rules", "馆规 入馆标准 规则 升级 试算"], ["馆务 · 外观", "/settings/appearance", "外观 主题"],
   ["馆务 · 备份", "/settings/backups", "备份 恢复"], ["馆务 · 诊断", "/settings/logs", "诊断 日志 logs"],
 ] as const;
-
 type Entry = { kind: "page"; key: string; label: string; to: string } | { kind: "film"; key: string; film: FilmPage["items"][number] };
-
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -26,7 +22,6 @@ export function CommandPalette() {
   const [pending, setPending] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-
   useEffect(() => {
     const show = () => setOpen(true);
     const onKey = (e: KeyboardEvent) => {
@@ -37,9 +32,7 @@ export function CommandPalette() {
     document.addEventListener("keydown", onKey);
     return () => { window.removeEventListener(OPEN_SEARCH_EVENT, show); document.removeEventListener("keydown", onKey); };
   }, []);
-
   useEffect(() => { if (open && dialog.current && !dialog.current.open) { dialog.current.showModal(); input.current?.focus(); } }, [open]);
-
   useEffect(() => {
     const text = query.trim();
     if (!open || !text) { setFilms([]); setPending(false); return; }
@@ -55,19 +48,16 @@ export function CommandPalette() {
     }, 180);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query, open]);
-
   const text = query.trim().toLowerCase();
   const pages: Entry[] = PAGES.filter(([label, , words]) => !text || words.toLowerCase().includes(text) || label.includes(text)).slice(0, text ? 5 : 6).map(([label, to]) => ({ kind: "page", key: to, label, to }));
   const entries: Entry[] = [...films.map((film) => ({ kind: "film", key: `f${film.id}`, film }) as Entry), ...pages];
   useEffect(() => setActive(0), [query, films.length]);
-
   const close = () => { dialog.current?.close(); setOpen(false); setQuery(""); };
   const choose = (entry: Entry | undefined) => {
     if (!entry) return;
     close();
     navigate(entry.kind === "film" ? href(`/films/${entry.film.id}`, { playlist: entry.film.playlist_id }) : href(entry.to));
   };
-
   if (!open) return null;
   return (
     <dialog ref={dialog} class="dialog palette" aria-label="搜索" onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === e.currentTarget) close(); }}>

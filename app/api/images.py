@@ -1,14 +1,10 @@
 """海报与剧照代理：fanart.tv → Emby → TMDB，不向浏览器暴露任何 API Key。"""
-
 from __future__ import annotations
-
 import re
 from typing import Any, Awaitable, Callable
-
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-
 from ..clients import FANART_POSTER_URL, FanartClient, TMDBClient
 from ..config import settings
 from ..database import connect
@@ -20,29 +16,20 @@ from ..services.films import fanart_version
 from ..services.recognition import TMDB_POSTER_PATH
 from ..state import fetch_once, poster_cache, remember_poster
 from ..util import raster_image_media_type, to_int
-
 router = APIRouter()
 FALLBACK_POSTER_CACHE = "private, max-age=3600"
 LONG_POSTER_CACHE = "private, max-age=604800"
-
-
 def _img_response(image: tuple[bytes, str], cache: str = LONG_POSTER_CACHE) -> Response:
     return Response(content=image[0], media_type=image[1], headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff"})
-
-
 def _require_recognized(item_id: int) -> dict[str, Any]:
     with connect() as conn:
         row = film_artwork(conn, item_id)
     if not row or not row["tmdb_id"]:
         raise HTTPException(404, "影片尚未识别")
     return row
-
-
 def _remember(item_id: int, tmdb_id: int, col: str, val: str) -> None:
     with connect() as conn:
         remember_artwork(conn, item_id, tmdb_id, col, val)
-
-
 async def _fetch_cached_image(
     cache_key: str, fetcher: Callable[[], Awaitable[tuple[bytes, Any]]], *,
     fail_label: str, invalid_label: str, swallow_event: str | None = None, item_id: int = 0, dedupe: bool = True,
@@ -70,8 +57,6 @@ async def _fetch_cached_image(
     image = (content, media_type)
     remember_poster(cache_key, image)
     return image
-
-
 async def _tmdb_poster_response(poster_path: str | None) -> Response:
     if not poster_path or not TMDB_POSTER_PATH.fullmatch(poster_path):
         raise HTTPException(404, "TMDB 没有这部影片的海报")
@@ -81,8 +66,6 @@ async def _tmdb_poster_response(poster_path: str | None) -> Response:
     )
     assert img is not None
     return _img_response(img)
-
-
 @router.get("/api/playlist-items/{item_id}/tmdb-poster")
 async def playlist_item_tmdb_poster(item_id: int) -> Response:
     row = _require_recognized(item_id)
@@ -98,8 +81,6 @@ async def playlist_item_tmdb_poster(item_id: int) -> Response:
         poster_path = cand if TMDB_POSTER_PATH.fullmatch(cand) else ""
         _remember(item_id, to_int(row["tmdb_id"]), "tmdb_poster_path", poster_path)
     return await _tmdb_poster_response(poster_path)
-
-
 @router.get("/api/downloads/{torrent_hash}/poster")
 async def download_poster(torrent_hash: str) -> Response:
     if not re.fullmatch(r"[0-9a-f]{40}", torrent_hash):
@@ -107,19 +88,14 @@ async def download_poster(torrent_hash: str) -> Response:
     with connect() as conn:
         poster_path = torrent_poster_path(conn, torrent_hash)
     return await _tmdb_poster_response(poster_path)
-
-
 async def _backfill_original_language(item_id: int, tmdb_id: int) -> str | None:
     if not settings.tmdb_api_key:
         return None
     from ..services.recognition import tmdb_original_language
-
     language = tmdb_original_language(await TMDBClient().movie_details(tmdb_id))
     if language:
         _remember(item_id, tmdb_id, "tmdb_original_language", language)
     return language
-
-
 @router.get("/api/playlist-items/{item_id}/backdrop")
 async def playlist_item_backdrop(item_id: int, v: str = "") -> Response:
     row = _require_recognized(item_id)
@@ -156,8 +132,6 @@ async def playlist_item_backdrop(item_id: int, v: str = "") -> Response:
     if image is None:
         raise HTTPException(404, "没有可用的剧照")
     return _img_response(image, LONG_POSTER_CACHE if v == fanart_version(chosen) else FALLBACK_POSTER_CACHE)
-
-
 @router.get("/api/playlist-items/{item_id}/fanart-poster")
 async def playlist_item_fanart_poster(item_id: int, v: str = "") -> Response:
     row = _require_recognized(item_id)
@@ -180,7 +154,6 @@ async def playlist_item_fanart_poster(item_id: int, v: str = "") -> Response:
         if cached is not None:
             return _img_response(cached, LONG_POSTER_CACHE if v == fanart_version(poster_url) else FALLBACK_POSTER_CACHE)
     from .playlists import playlist_item_poster
-
     if row["emby_item_id"]:
         try:
             response = await playlist_item_poster(item_id, str(row["emby_image_tag"] or ""))

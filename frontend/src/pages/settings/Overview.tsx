@@ -9,10 +9,8 @@ import { pullLabel } from "./CookieCloudPanel";
 import { CHECKED_SERVICES, dotClass, serviceDetail, type SettingsHealth } from "./health";
 import { describe, eventLabel, LEVEL_CLASS, LEVEL_TEXT, levelOf, shortStamp } from "./logText";
 import { SectionHead, useAction } from "./shared";
-
 const clockOf = (d: Date | null) => (d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "");
 const Skeleton = () => <div class="overview-body"><span class="skeleton skeleton-line" /><span class="skeleton skeleton-line is-short" /></div>;
-
 export function Overview({ health }: { health: SettingsHealth }) {
   const { busy, run } = useAction();
   const statuses = health.services.data || {};
@@ -25,11 +23,9 @@ export function Overview({ health }: { health: SettingsHealth }) {
   const missing = cc?.last_sync?.missing || [];
   const strength = health.settings.data?.access_token_strength;
   const theme = THEMES.find((i) => i.id === readTheme());
-
   return (
     <div class="settings-form">
       <SectionHead title="概览" actions={<button class="btn" type="button" disabled={health.services.loading} onClick={health.reloadAll}>{health.services.loading ? "检测中…" : "重新检测"}</button>} />
-
       <section class="card overview-card" aria-labelledby="overview-services">
         <header class="overview-head">
           <h3 id="overview-services">往来</h3>
@@ -55,7 +51,6 @@ export function Overview({ health }: { health: SettingsHealth }) {
           </div>
         )}
       </section>
-
       <div class="overview-grid">
         <section class="card overview-card" aria-labelledby="overview-sites">
           <header class="overview-head"><h3 id="overview-sites">站点</h3><a class="overview-more" href={href("/settings/sites")}>查看站点 →</a></header>
@@ -79,7 +74,6 @@ export function Overview({ health }: { health: SettingsHealth }) {
             </>
           )}
         </section>
-
         <section class="card overview-card" aria-labelledby="overview-cookie">
           <header class="overview-head"><h3 id="overview-cookie">Cookie 来源 · CookieCloud</h3><a class="overview-more" href={href("/settings/sites")}>同步设置 →</a></header>
           {!cc ? <Skeleton /> : !cc.configured ? <p class="notice overview-body">尚未配置 CookieCloud</p> : (
@@ -96,7 +90,6 @@ export function Overview({ health }: { health: SettingsHealth }) {
           )}
         </section>
       </div>
-
       <div class="overview-grid">
         <section class="card overview-card" aria-labelledby="overview-problems">
           <header class="overview-head"><h3 id="overview-problems">最近的警告与错误</h3><a class="overview-more" href={href("/settings/logs")}>诊断 →</a></header>
@@ -115,7 +108,6 @@ export function Overview({ health }: { health: SettingsHealth }) {
             </ul>
           ) : <p class="muted overview-body">最近 24 小时没有警告或错误。</p>}
         </section>
-
         <section class="card overview-card" aria-labelledby="overview-access">
           <header class="overview-head"><h3 id="overview-access">访问与外观</h3><a class="overview-more" href={href("/settings/appearance")}>外观 →</a></header>
           <div class="overview-body overview-stack">

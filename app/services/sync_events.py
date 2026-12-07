@@ -1,7 +1,5 @@
 """统一同步的事件入口：接收 MoviePilot、Transmission、Emby 主动推送的事件。"""
-
 from __future__ import annotations
-
 import asyncio
 import json
 import re
@@ -10,7 +8,6 @@ import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs
-
 from ..config import save_runtime_settings, settings
 from ..database import connect
 from ..logs import event_logger
@@ -20,7 +17,6 @@ from ..security import safe_error, token_matches
 from ..util import media_kind, to_int, utc_now
 from . import sync
 from .library import recheck_library_states
-
 SOURCES = ("moviepilot", "transmission", "emby")
 HASH_PATTERN = re.compile(r"[0-9a-f]{40}")
 EVENT_DEBOUNCE_SECONDS = 3.0
@@ -33,8 +29,6 @@ MOVIEPILOT_KINDS = {
     "transfer.complete": "organized",
     "transfer.failed": "organize_failed",
 }
-
-
 @dataclass
 class Hint:
     source: str
@@ -43,26 +37,18 @@ class Hint:
     tmdb_id: int | None = None
     keys: list[str] | None = None
     media_type: str | None = None
-
-
 _failures: dict[str, list[float]] = {}
 _pending: asyncio.Task[None] | None = None
 _emby_pending: set[int] = set()
 _emby_drain: asyncio.Task[None] | None = None
-
-
 def sync_token() -> str:
     if not settings.sync_token:
         save_runtime_settings({"sync_token": secrets.token_urlsafe(24)})
     return settings.sync_token
-
-
 def reset_token() -> str:
     save_runtime_settings({"sync_token": secrets.token_urlsafe(24)})
     _failures.clear()
     return settings.sync_token
-
-
 def authorized(provided: str | None, client_ip: str) -> bool:
     sync_token()
     now = time.monotonic()
@@ -75,8 +61,6 @@ def authorized(provided: str | None, client_ip: str) -> bool:
     failures.append(now)
     _failures[client_ip] = failures
     return False
-
-
 def _body(raw: bytes, query: dict[str, str]) -> dict[str, Any]:
     data: dict[str, Any] = dict(query)
     text = raw.decode("utf-8", errors="replace").strip()
@@ -90,8 +74,6 @@ def _body(raw: bytes, query: dict[str, str]) -> dict[str, Any]:
     if isinstance(parsed, dict):
         data.update(parsed)
     return data
-
-
 def _find(node: Any, names: tuple[str, ...], depth: int = 0) -> Any:
     if depth > 6:
         return None
@@ -108,13 +90,9 @@ def _find(node: Any, names: tuple[str, ...], depth: int = 0) -> Any:
         if (found := _find(value, names, depth + 1)) is not None:
             return found
     return None
-
-
 def _hash(value: Any) -> str | None:
     text = str(value or "").strip().casefold()
     return text if HASH_PATTERN.fullmatch(text) else None
-
-
 def parse(source: str, raw: bytes, query: dict[str, str]) -> Hint | None:
     data = _body(raw, query)
     if source == "moviepilot":
@@ -140,16 +118,12 @@ def parse(source: str, raw: bytes, query: dict[str, str]) -> Hint | None:
         tmdb = next((v for k, v in providers.items() if str(k).casefold() == "tmdb"), None)
         return Hint(source, "library_new", None, to_int(tmdb) or None)
     return None
-
-
 def _record(hint: Hint) -> None:
     with connect() as conn:
         conn.execute(
             "INSERT INTO sync_events(source,kind,hash,tmdb_id,fields_json,received_at) VALUES(?,?,?,?,?,?)",
             (hint.source, hint.kind, hint.hash[:8] if hint.hash else None, hint.tmdb_id, json.dumps(hint.keys) if hint.keys else None, utc_now()),
         )
-
-
 async def _drain_emby() -> None:
     await asyncio.sleep(EVENT_DEBOUNCE_SECONDS)
     while _emby_pending:
@@ -161,8 +135,6 @@ async def _drain_emby() -> None:
             await recheck_library_states(ids)
         except Exception as exc:
             event_logger().warning("sync_event_failed", extra={"error": safe_error(exc)})
-
-
 def _after_emby(tmdb_id: int) -> None:
     global _emby_drain
     _emby_pending.add(tmdb_id)
@@ -170,29 +142,21 @@ def _after_emby(tmdb_id: int) -> None:
         _emby_drain = asyncio.get_running_loop().create_task(_drain_emby())
         sync._background.add(_emby_drain)
         _emby_drain.add_done_callback(sync._background.discard)
-
-
 async def _after_delay() -> None:
     await asyncio.sleep(EVENT_DEBOUNCE_SECONDS)
     if sync.running():
         await sync.wait()
     await sync.reconcile()
-
-
 def _schedule_sync() -> None:
     global _pending
     if _pending is not None and not _pending.done():
         return
-
     async def run() -> None:
         try:
             await _after_delay()
         except Exception as exc:
             event_logger().warning("sync_event_failed", extra={"error": safe_error(exc)})
-
     _pending = asyncio.get_running_loop().create_task(run())
-
-
 def handle(hint: Hint) -> None:
     _record(hint)
     if hint.source == "moviepilot" and hint.hash and hint.tmdb_id and hint.kind in {"added", "organized"}:
@@ -204,8 +168,6 @@ def handle(hint: Hint) -> None:
         _after_emby(hint.tmdb_id)
         return
     _schedule_sync()
-
-
 def stats() -> dict[str, Any]:
     with connect() as conn:
         rows = conn.execute("SELECT source,COUNT(*) AS count,MAX(received_at) AS last_at FROM sync_events GROUP BY source").fetchall()

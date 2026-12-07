@@ -6,22 +6,18 @@ import { href, navigate, type Route } from "../router";
 import type { Timeline as TimelineData, TimelineEvent } from "../types";
 import { History } from "./History";
 import { TaskDrawer } from "./TaskDrawer";
-
 type Kind = "all" | "films" | "system";
 const KIND_LABELS: Record<Kind, string> = { all: "全部", films: "影片", system: "系统" };
 const LEVEL_COLORS: Record<TimelineEvent["level"], string> = { info: "var(--muted)", success: "var(--st-in_library-fg)", warning: "var(--st-candidates-fg)", error: "var(--issue-fg)" };
-
 const stampOf = (ev: TimelineEvent) => {
   if (ev.kind === "library" && ev.level === "success") return { label: "入藏", className: "st-in_library" };
   if (ev.kind === "submit") return ev.level === "error" || ev.level === "warning" ? { label: "失败", className: "st-issue" } : { label: "提交", className: "st-downloading" };
   return ev.level === "error" ? { label: "异常", className: "st-issue" } : null;
 };
-
 const dayKey = (v: string | null): string => {
   const d = v ? new Date(v) : null;
   return !d || Number.isNaN(d.getTime()) ? "unknown" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-
 const dayLabel = (key: string): string => {
   if (key === "unknown") return "时间未知";
   if (key === dayKey(new Date().toISOString())) return "今天";
@@ -29,12 +25,10 @@ const dayLabel = (key: string): string => {
   const [, m, d] = key.split("-");
   return `${Number(m)} 月 ${Number(d)} 日`;
 };
-
 const timeLabel = (v: string | null): string => {
   const d = v ? new Date(v) : null;
   return !d || Number.isNaN(d.getTime()) ? "—" : new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(d);
 };
-
 export function Timeline({ route }: { route: Route }) {
   const view = route.query.get("view") === "history" ? "history" : "timeline";
   const taskParam = route.query.get("task");
@@ -42,14 +36,12 @@ export function Timeline({ route }: { route: Route }) {
   const kind = (["films", "system"].includes(route.query.get("type") || "") ? route.query.get("type") : "all") as Kind;
   const baseQuery = { type: kind === "all" ? null : kind };
   const events = useLoad<{ items: TimelineEvent[] }>((signal) => api<TimelineData>(`/api/timeline?type=${kind}`, { signal }), [kind], (d) => (d?.items.some((e) => /进行中|排队中/.test(e.detail)) ? 10000 : 60000), `timeline:${kind}`);
-
   const groups: { key: string; items: TimelineEvent[] }[] = [];
   for (const ev of events.data?.items || []) {
     const key = dayKey(ev.at);
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.items.push(ev); else groups.push({ key, items: [ev] });
   }
-
   return (
     <main class="page page-narrow">
       <div class="page-head">

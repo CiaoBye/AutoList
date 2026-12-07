@@ -13,7 +13,6 @@ import { storageGet, storageSet, useAction, useLoad, useToast } from "../hooks";
 import { href, navigate } from "../router";
 import { STATUS_LABELS } from "../status";
 import type { ActiveTask, Film, FilmStatus, HomeData, LibraryOverview, SearchTaskStarted, Todo } from "../types";
-
 const BAR_ORDER: FilmStatus[] = ["in_library", "downloading", "selected", "candidates", "searching", "missing", "unchecked", "unrecognized"];
 const TASK_LABELS: Record<ActiveTask["kind"], string> = { search: "寻片", recognition: "TMDB 识别", library: "刷新 Emby 状态", automation: "片单自动补全" };
 const BATCH_SIZE = 50;
@@ -22,21 +21,16 @@ const TODO_VISIBLE = 3;
 const SNOOZE_KEY = "autolist.home.todo-snooze";
 const SNOOZE_MS = 14 * 86400000;
 const TIER_ORDER = ["2160", "1080", "720", "480", "unknown"] as const;
-
 type DecisionTodo = Todo & { key: Exclude<Todo["key"], "search_missing"> };
 type TodoView = { title: string; color: string; action: { label: string; href?: string; run?: () => Promise<unknown> } };
 type Snooze = Record<string, { count: number; until: number }>;
-
 const readSnooze = (): Snooze => { try { const v = JSON.parse(storageGet(SNOOZE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
-
 export function startBatchSearch(playlistId: number): Promise<{ total: number }> {
   return api<SearchTaskStarted>("/api/search-tasks", { method: "POST", body: { playlist_id: playlistId, scope: "pending", count: BATCH_SIZE } });
 }
-
 const CountUp = ({ value }: { value: number }) => (
   <span class="score-num num count-up" style={{ "--n": value }}><span class="visually-hidden">{value}</span></span>
 );
-
 export function Home({ playlistParam: routePlaylist }: { playlistParam: string | null }) {
   const toast = useToast();
   const { busy, run } = useAction();
@@ -56,7 +50,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
       navigate(href("/", { playlist: r.id })); void home.reload();
     }} />
   ) : null;
-
   const data = home.data;
   useEffect(() => { if (!routePlaylist && home.error?.status === 404 && readCurrentPlaylist()) { forgetCurrentPlaylist(); void home.reload(); } }, [home.error]);
   const lastRefresh = useRef(Date.now());
@@ -65,7 +58,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
     document.addEventListener("visibilitychange", refresh); window.addEventListener("focus", refresh);
     return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
   }, []);
-
   const hasNext = Boolean(data?.up_next.length);
   const tonight = useLoad<Film[]>((signal) => (data?.playlist_id == null ? Promise.resolve([]) : api<Film[]>(`/api/tonight?playlist_id=${data.playlist_id}&n=${SHELF_SIZE}`, { signal })), [data?.playlist_id]);
   const tonightFilms = hasNext ? [] : tonight.data ?? [];
@@ -74,11 +66,9 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
     (signal) => (homeReady ? api<LibraryOverview>(`/api/library/overview${data?.playlist_id == null ? "" : `?playlist_id=${data.playlist_id}`}`, { signal }) : Promise.resolve(null)),
     [homeReady, data?.playlist_id],
   );
-
   if (home.error && !data) return <main class="page"><ErrorNotice message={`首页数据读取失败：${home.error.message}`} onRetry={() => void home.reload()} /></main>;
   if (!data) return <main class="page page-home" aria-busy="true"><p class="visually-hidden">正在读取馆藏……</p><HomeSkeleton /></main>;
   if (!data.playlists.length || data.playlist_id === null) return <main class="page"><SetupGuide onImport={() => setImporting(true)} />{importDialog}</main>;
-
   const playlistId = data.playlist_id;
   const playlist = data.playlists.find((p) => p.id === playlistId);
   const { counts } = data;
@@ -86,7 +76,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
   const searching = data.tasks.some((t) => t.kind === "search");
   const remaining = counts.all - counts.in_library;
   const post = (path: string, msg: string) => () => run(() => api(path, { method: "POST" }), msg, () => home.reload());
-
   const describe = (todo: DecisionTodo): TodoView => {
     const films = (s: string) => href("/films", { playlist: playlistId, status: s });
     const pick = (s: string) => href("/pick", { status: s, playlist: playlistId });
@@ -108,14 +97,12 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
       case "failing_sites": return { title: `${siteList} 连接失败`, color: "var(--issue-fg)", action: { label: "查看站点", href: href("/settings/sites") } };
     }
   };
-
   const segments = BAR_ORDER.filter((s) => counts[s] > 0);
   const allDecisions = data.todos.filter((t): t is DecisionTodo => t.key !== "search_missing");
   const isSnoozed = (t: DecisionTodo) => { const e = snooze[`${playlistId}:${t.key}`]; return Boolean(e) && Date.now() < e.until && t.count <= e.count; };
   const snoozeTodo = (t: DecisionTodo) => { const next = { ...snooze, [`${playlistId}:${t.key}`]: { count: t.count, until: Date.now() + SNOOZE_MS } }; setSnooze(next); storageSet(SNOOZE_KEY, JSON.stringify(next)); };
   const decisions = allDecisions.filter((t) => !isSnoozed(t));
   const shownTodos = todosExpanded ? decisions : decisions.slice(0, TODO_VISIBLE);
-
   return (
     <main class="page page-home">
       <h1 class="visually-hidden">藏馆</h1>
@@ -159,7 +146,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
           </div>
           {overview.data && overview.data.in_library > 0 ? <Structure overview={overview.data} playlistId={playlistId} /> : null}
         </section>
-
         {decisions.length ? (
           <section class="card todo-card" aria-labelledby="todo-title">
             <div class="todo-head">
@@ -184,7 +170,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
           </section>
         ) : null}
       </div>
-
       {data.tasks.length ? (
         <section class="tasks" aria-labelledby="tasks-title">
           <h2 id="tasks-title" class="section-title">进行中</h2>
@@ -210,7 +195,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
           ))}
         </section>
       ) : null}
-
       {data.up_next.length ? <Shelf title="接下来寻片" id="next-title" films={data.up_next} playlistId={playlistId} ranked link={{ label: `全部缺片 ${missingTodo?.count ?? data.up_next.length} 部`, href: href("/films", { playlist: playlistId, status: "missing" }) }} /> : null}
       {tonightFilms.length ? <Shelf title="今晚看什么" id="tonight-title" films={tonightFilms} playlistId={playlistId} action={{ label: "换一批", onClick: () => void tonight.reload() }} link={playlist && playlist.watched_count > 0 ? { label: "全部未看", href: href("/films", { playlist: playlistId, status: "watch:unwatched" }) } : undefined} /> : null}
       {data.recent.length ? <Shelf title="最近入馆" id="shelf-title" films={data.recent} playlistId={playlistId} link={{ label: `查看全部 ${counts.in_library} 部`, href: href("/films", { playlist: playlistId, status: "in_library" }) }} /> : null}
@@ -218,7 +202,6 @@ export function Home({ playlistParam: routePlaylist }: { playlistParam: string |
     </main>
   );
 }
-
 function Structure({ overview, playlistId }: { overview: LibraryOverview; playlistId: number }) {
   const total = overview.in_library;
   const shown = TIER_ORDER.filter((t) => (overview.tiers[t] ?? 0) > 0);
@@ -233,7 +216,6 @@ function Structure({ overview, playlistId }: { overview: LibraryOverview; playli
     </p>
   );
 }
-
 function Shelf({ title, id, films, playlistId, link, action, ranked = false }: {
   title: string; id: string; films: Film[]; playlistId: number; link?: { label: string; href: string }; action?: { label: string; onClick: () => void }; ranked?: boolean;
 }) {

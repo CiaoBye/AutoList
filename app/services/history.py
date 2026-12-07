@@ -1,20 +1,16 @@
 """Download history lifecycle projection from MoviePilot / Transmission / Emby signals."""
-
 from __future__ import annotations
-
 import asyncio
 import json
 import re
 import time
 from typing import Any, Mapping
-
 from ..clients import MoviePilotClient, TransmissionClient
 from ..config import settings
 from ..database import connect
 from ..domain.titles import TitleIndex, is_transmission_downloading, normalized_download_name, strict_torrent_matches_item
 from ..security import sanitize_sensitive_text
 from ..util import first_value, rows_to_dicts, utc_now
-
 DOWNLOAD_LIFECYCLE_LABELS = {
     "submitted": "已提交", "downloading": "下载中", "pending_confirmation": "待确认",
     "pending_library": "待入库", "organized": "已整理/已入库", "failed": "失败", "superseded": "已取代",
@@ -37,12 +33,8 @@ _DROP_KEYS = (
     "resolved_playlist_item_id", "playlist_item_id", "playlist_item_snapshot_json", "submission_hash",
     "current_playlist_item_id", *(f"playlist_{f}" for f in _SNAPSHOT_FIELDS),
 )
-
-
 def playlist_item_snapshot(row: Mapping[str, Any]) -> dict[str, Any]:
     return {"id": row.get("id"), **{f: row.get(f) for f in _SNAPSHOT_FIELDS}}
-
-
 def _history_item_snapshot(row: dict[str, Any]) -> dict[str, Any] | None:
     if (cid := row.get("current_playlist_item_id")) is not None:
         return {"id": cid, **{f: row.get(f"playlist_{f}") for f in _SNAPSHOT_FIELDS}}
@@ -53,8 +45,6 @@ def _history_item_snapshot(row: dict[str, Any]) -> dict[str, Any] | None:
     except (TypeError, json.JSONDecodeError):
         return None
     return snap if isinstance(snap, dict) else None
-
-
 def _history_torrent_matches(row: dict[str, Any], torrent: dict[str, Any]) -> bool:
     th, sh = str(torrent.get("hashString") or "").strip().casefold(), str(row.get("submission_hash") or "").strip().casefold()
     if th and sh and th == sh:
@@ -64,27 +54,20 @@ def _history_torrent_matches(row: dict[str, Any], torrent: dict[str, Any]) -> bo
         return True
     item = row.get("_playlist_item")
     return bool(item and strict_torrent_matches_item(item, str(first_value(torrent, ("name", "torrent_name"), ""))))
-
-
 def _unfinished(torrent: dict[str, Any]) -> bool:
     try:
         return float(torrent.get("percentDone") or 0) < 1
     except (TypeError, ValueError):
         return is_transmission_downloading(torrent)
-
-
 def _tracker_note(text: str) -> str:
     match = re.search(r"HTTP response (\d{3})", text)
     return sanitize_sensitive_text(f"HTTP {match.group(1)}" if match else text, 80)
-
-
 def transfer_info(torrent: dict[str, Any]) -> dict[str, Any]:
     def num(key: str) -> int:
         try:
             return int(float(torrent.get(key) or 0))
         except (TypeError, ValueError):
             return 0
-
     status, err_text, rate, peers, err_code = num("status"), str(torrent.get("errorString") or "").strip(), num("rateDownload"), num("peersSendingToUs"), num("error")
     try:
         unfinished = float(torrent.get("percentDone") or 0) < 1
@@ -113,13 +96,9 @@ def transfer_info(torrent: dict[str, Any]) -> dict[str, Any]:
         "tracker_error": _tracker_note(err_text) if err_code in (1, 2) and err_text and st != "error" else None,
         "idle_hours": round((time.time() - ref) / 3600, 1) if ref > 0 else None,
     }
-
-
 def long_stalled(torrent: dict[str, Any]) -> bool:
     info = transfer_info(torrent)
     return info["state"] == "stalled" and info["idle_hours"] is not None and info["idle_hours"] >= STALLED_ALERT_HOURS
-
-
 async def organize_failures(force: bool = False) -> dict[str, str]:
     global _organize_cache
     if not force and _organize_cache and time.monotonic() - _organize_cache[0] < ORGANIZE_CACHE_SECONDS:
@@ -141,8 +120,6 @@ async def organize_failures(force: bool = False) -> dict[str, str]:
     failures = {h: sanitize_sensitive_text(str(r.get("errmsg") or "整理失败"), 200) for h, r in latest.items() if not r.get("status")}
     _organize_cache = (time.monotonic(), failures)
     return failures
-
-
 def _active_history_matches(histories: list[dict[str, Any]], torrents: list[dict[str, Any]]) -> tuple[dict[int, dict[str, Any]], set[int]]:
     matched: dict[int, dict[str, Any]] = {}
     ambiguous: set[int] = set()
@@ -190,8 +167,6 @@ def _active_history_matches(histories: list[dict[str, Any]], torrents: list[dict
         elif len(hits) > 1:
             ambiguous.update(int(r["id"]) for r in hits)
     return matched, ambiguous
-
-
 def _project_history_state(
     row: dict[str, Any], matched_ids: dict[int, dict[str, Any]], ambiguous_ids: set[int],
     transmission_error: bool, checked_at: str, failures: dict[str, str] | None = None, superseded_ids: set[int] | None = None,
@@ -227,8 +202,6 @@ def _project_history_state(
     if item.get("message"):
         item["message"] = sanitize_sensitive_text(item["message"])
     return item
-
-
 async def projected_download_history(limit: int = 200, *, before_id: int | None = None, item_id: int | None = None) -> list[dict[str, Any]]:
     safe_limit = max(1, min(limit, 5000))
     with connect() as conn:
@@ -254,7 +227,6 @@ async def projected_download_history(limit: int = 200, *, before_id: int | None 
         try:
             if item_id is not None:
                 from .transmission_snapshot import _current_downloads_cached
-
                 torrents, snap_state = await _current_downloads_cached()
                 tx_error = snap_state == "unknown"
             else:
@@ -269,8 +241,6 @@ async def projected_download_history(limit: int = 200, *, before_id: int | None 
             latest_ok[key] = max(latest_ok.get(key, 0), int(row["id"]))
     superseded = {int(r["id"]) for r in histories if not bool(r.get("success")) and r.get("resolved_playlist_item_id") is not None and latest_ok.get(r["resolved_playlist_item_id"], 0) > int(r["id"])}
     return [_project_history_state(r, matched_ids, ambiguous_ids, tx_error, checked_at, failures, superseded) for r in histories]
-
-
 async def clear_download_history(status: str) -> int:
     if status not in (set(DOWNLOAD_LIFECYCLE_LABELS) | {"all"}):
         raise ValueError("无效的下载历史分组")

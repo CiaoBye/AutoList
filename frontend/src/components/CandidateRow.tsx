@@ -1,21 +1,16 @@
 import { useState } from "preact/hooks";
 import { formatSize } from "../format";
 import type { Candidate } from "../types";
-
 const RECOMMENDATION_LABELS: Record<string, string> = { preferred: "推荐", fallback: "保底", manual: "人工确认" };
 type SiteOption = Candidate["site_options"][number];
-
 const ToggleButton = ({ selected, available, busy, onClick }: { selected: boolean; available: boolean; busy: boolean; onClick: () => void }) => (
   <button class={`btn btn-small${!selected && available ? " btn-primary" : ""}`} type="button" disabled={busy || (!selected && !available)} title={!selected && !available ? "候选已过期，请重新寻片" : undefined} onClick={onClick}>
     {selected ? "取消选定" : available ? "选定" : "已过期"}
   </button>
 );
-
 const shortUntil = (v: string): string => { const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(v); return m ? `${m[1]}/${m[2]} ${m[3]}` : v; };
-
 export const ReleaseTitle = ({ title, url, className }: { title: string; url: string | null; className: string }) =>
   url ? <a class={className} href={url} target="_blank" rel="noopener noreferrer" title="在站点打开种子详情页">{title}</a> : <span class={className}>{title}</span>;
-
 export const ReleaseFacts = ({ siteName, resolution, codec, size, seeders, publishDate }: { siteName: string | null; resolution?: string | null; codec?: string | null; size: number | null; seeders: number | null; publishDate: string | null }) => (
   <>
     <span class="tag">{siteName || "未知站点"}</span>
@@ -26,7 +21,6 @@ export const ReleaseFacts = ({ siteName, resolution, codec, size, seeders, publi
     {publishDate ? <span class="tag" title="站点发布日期">{publishDate}</span> : null}
   </>
 );
-
 export function CandidateRow({ candidate, onToggle, busy }: { candidate: Candidate; onToggle: (id: string) => void; busy: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const selected = Boolean(candidate.in_selection);

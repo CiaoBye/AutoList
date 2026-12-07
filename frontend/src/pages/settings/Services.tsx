@@ -6,7 +6,6 @@ import type { ProviderStatus, RuntimeSettings } from "../../types";
 import { dotClass, serviceDetail, type SettingsHealth } from "./health";
 import { DirtyNote, SectionHead, SecretField, TextField, useAction } from "./shared";
 import { useSettingsDraft, type SettingsDraft } from "./useSettingsForm";
-
 const saved = (s: RuntimeSettings, name: string) => (s[`${name}_configured`] ? "已保存" : "未设置");
 const text = (d: SettingsDraft, name: string) => String(d.form[name] ?? "");
 const tf = (d: SettingsDraft, name: string, label: string, extra: { placeholder?: string; type?: string; hint?: string; inputMode?: "numeric" | "url" | "text" } = {}) => (
@@ -15,12 +14,10 @@ const tf = (d: SettingsDraft, name: string, label: string, extra: { placeholder?
 const sf = (d: SettingsDraft, name: string, label: string, hint?: string) => (
   <SecretField label={label} value={text(d, name)} onInput={(v) => d.set(name, v)} configured={d.configured(name)} cleared={d.cleared.includes(name)} onToggleClear={() => d.toggleClear(name)} hint={hint} />
 );
-
 interface ServiceSpec {
   key: string; label: string; icon: string; provider?: string; fields: string[];
   summary: (s: RuntimeSettings) => string; body: (d: SettingsDraft) => ComponentChildren;
 }
-
 const SERVICES: ServiceSpec[] = [
   {
     key: "moviepilot", label: "MoviePilot", icon: "/assets/service-moviepilot.svg", provider: "moviepilot",
@@ -59,14 +56,12 @@ const SERVICES: ServiceSpec[] = [
     body: (d) => <>{tf(d, "ai_base_url", "接口地址", { placeholder: "https://api.example.com/v1", inputMode: "url" })}{sf(d, "ai_api_key", "API Key")}{tf(d, "ai_model", "模型")}</>,
   },
 ];
-
 function statusBadge(spec: ServiceSpec, status: ProviderStatus | undefined, settings: RuntimeSettings) {
   if (!spec.provider) return settings.ai_base_url && settings.ai_api_key_configured ? <span class="badge st-in_library">已配置</span> : <span class="badge st-missing">未配置 · 可选</span>;
   if (!status) return <span class="badge st-unchecked">检测中</span>;
   if (status.ok) { const d = serviceDetail(spec.key, status); return <span class="badge st-in_library">{d === "连接正常" ? "正常" : `正常 · ${d}`}</span>; }
   return <span class={`badge ${status.configured === false ? "st-missing" : "st-issue"}`}>{status.configured === false ? "未配置" : "连接失败"}</span>;
 }
-
 function ServiceRow({ spec, health, status, testing, onTest, onDirty }: {
   spec: ServiceSpec; health: SettingsHealth; status: ProviderStatus | undefined; testing: boolean; onTest: () => Promise<void>; onDirty: (key: string, dirty: boolean) => void;
 }) {
@@ -102,7 +97,6 @@ function ServiceRow({ spec, health, status, testing, onTest, onDirty }: {
     </div>
   );
 }
-
 export function Services({ health }: { health: SettingsHealth }) {
   const toast = useToast();
   const [overrides, setOverrides] = useState<Record<string, ProviderStatus>>({});
@@ -110,7 +104,6 @@ export function Services({ health }: { health: SettingsHealth }) {
   const [dirtyRows, setDirtyRows] = useState<string[]>([]);
   const statuses = { ...(health.services.data || {}), ...overrides };
   useDirtyGuard(dirtyRows.length > 0);
-
   const testOne = async (spec: ServiceSpec) => {
     if (!spec.provider) return;
     setTesting(spec.key);
@@ -123,7 +116,6 @@ export function Services({ health }: { health: SettingsHealth }) {
       toast.show(error instanceof ApiError ? error.message : "检测失败");
     } finally { setTesting(null); }
   };
-
   if (health.settings.error && !health.settings.data) return <div class="notice notice-bad" role="alert">设置读取失败：{health.settings.error.message}</div>;
   if (!health.settings.data) return <p class="muted">正在读取设置……</p>;
   const checked = health.checkedAt;

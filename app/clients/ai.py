@@ -1,17 +1,11 @@
 """AI 辅助识别（兼容 OpenAI 接口）。"""
-
 from __future__ import annotations
-
 import json
 import re
 from typing import Any
-
 import httpx
-
 from ..config import settings
 from ..outbound import safe_request
-
-
 class AIRecognitionClient:
     async def suggest(self, title: str, year: int | None) -> dict[str, Any] | None:
         if not settings.ai_base_url or not settings.ai_api_key or not settings.ai_model:

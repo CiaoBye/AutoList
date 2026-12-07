@@ -5,7 +5,6 @@ import { formatEta, formatRate, formatTime } from "../format";
 import { useAction, useLoad } from "../hooks";
 import { LIFECYCLE_CLASS } from "../status";
 import type { HistoryCleared, HistoryRecord } from "../types";
-
 const STATUS_OPTIONS = [["all", "全部"], ["submitted", "已提交"], ["downloading", "下载中"], ["pending_confirmation", "待确认"], ["pending_library", "待入库"], ["organized", "已入馆"], ["failed", "失败"], ["superseded", "已取代"]] as const;
 const PAGE_SIZE = 30;
 type Transfer = NonNullable<HistoryRecord["transfer"]>;
@@ -13,7 +12,6 @@ const TRANSFER_STATE: Record<Transfer["state"], { label: string; className: stri
   downloading: { label: "下载中", className: "is-ok" }, queued: { label: "排队中", className: "" }, checking: { label: "校验中", className: "" },
   stalled: { label: "停滞", className: "is-warn" }, paused: { label: "已暂停", className: "is-warn" }, error: { label: "出错", className: "is-bad" },
 };
-
 function TransferProgress({ transfer }: { transfer: Transfer }) {
   const st = TRANSFER_STATE[transfer.state];
   const parts = [`${transfer.percent}%`, transfer.state === "downloading" ? formatRate(transfer.rate_bps) : null, transfer.state === "downloading" ? formatEta(transfer.eta_seconds) : null, `${transfer.peers} 个做种者`].filter(Boolean);
@@ -26,20 +24,17 @@ function TransferProgress({ transfer }: { transfer: Transfer }) {
     </span>
   );
 }
-
 export function History() {
   const history = useLoad<HistoryRecord[]>((signal) => api<HistoryRecord[]>("/api/history", { signal }), [], (d) => (d?.some((r) => r.transfer) ? 15000 : null), "history");
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const { busy, run } = useAction();
-
   const all = history.data || [];
   const rows = all.filter((r) => status === "all" || r.lifecycle_status === status);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const visible = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const label = STATUS_OPTIONS.find(([id]) => id === status)?.[1] || "全部";
-
   return (
     <div>
       <div class="toolbar">

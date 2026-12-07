@@ -5,9 +5,7 @@ import { formatSize, formatTime } from "../../format";
 import { useLoad } from "../../hooks";
 import type { BackupRecord, BackupRestored, BackupsDeleted } from "../../types";
 import { CardHead, SectionHead, useAction } from "./shared";
-
 const KIND_LABEL: Record<BackupRecord["kind"], string> = { manual: "手动", auto: "自动", deploy: "部署前" };
-
 export function Backups() {
   const list = useLoad<BackupRecord[]>((signal) => api<BackupRecord[]>("/api/backups", { signal }), []);
   const { busy, run } = useAction();
@@ -16,7 +14,6 @@ export function Backups() {
   const selected = picked.filter((n) => rows.some((r) => r.name === n));
   const allSelected = rows.length > 0 && selected.length === rows.length;
   const toggle = (name: string) => setPicked(selected.includes(name) ? selected.filter((i) => i !== name) : [...selected, name]);
-
   const restore = async (row: BackupRecord) => {
     if (await confirmDialog({ title: `用 ${formatTime(row.created_at)} 的备份覆盖当前数据库？`, message: "恢复前会先自动备份一份当前数据，可以随时再恢复回来。", confirmText: "恢复", danger: true }))
       void run(() => api<BackupRestored>(`/api/backups/${encodeURIComponent(row.name)}/restore`, { method: "POST", timeoutMs: 120_000 }), (r) => `已恢复，恢复前的数据另存为 ${r.safety_backup}`, list.reload);
@@ -25,7 +22,6 @@ export function Backups() {
     if (await confirmDialog({ title: `删除${names.length === 1 ? "这份备份" : `这 ${names.length} 份备份`}？`, message: "删除后无法恢复。", confirmText: "删除", danger: true }))
       void run(() => api<BackupsDeleted>("/api/backups/delete", { method: "POST", body: { names } }), (r) => `已删除 ${r.deleted} 份备份`, async () => { setPicked([]); await list.reload(); });
   };
-
   return (
     <div class="settings-form">
       <SectionHead title="备份" actions={<button class="btn btn-small btn-primary" type="button" disabled={busy} onClick={() => void run(() => api("/api/backups", { method: "POST" }), "已备份当前数据库", list.reload)}>立即备份</button>}>

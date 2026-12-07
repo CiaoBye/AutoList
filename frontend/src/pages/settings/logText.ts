@@ -1,5 +1,4 @@
 import type { LogEvent } from "../../types";
-
 export const EVENT_LABELS: Record<string, string> = {
   movie_search_summary: "电影搜索摘要", search_task_finished: "寻片任务结束", site_search_failed: "站点搜索失败", download_submit: "提交下载",
   cookiecloud_sync: "CookieCloud 同步", scheduler_cookiecloud_synced: "定时拉取 Cookie", scheduler_cookiecloud_sync_failed: "定时拉取 Cookie 失败",
@@ -9,13 +8,11 @@ export const EVENT_LABELS: Record<string, string> = {
   scheduler_playlist_sync_failed: "定时片单同步失败", scheduler_tick_failed: "定时调度异常", recognition_finished: "TMDB 识别结束",
   library_scan_auto_trigger_failed: "自动刷新 Emby 状态失败", film_reidentified: "修正识别", unhandled_server_error: "服务端异常",
 };
-
 export type LevelName = "INFO" | "WARNING" | "ERROR";
 export const levelOf = (ev: LogEvent): LevelName => { const l = String(ev.level || "INFO").toUpperCase(); return l === "ERROR" || l === "WARNING" ? l : "INFO"; };
 export const LEVEL_TEXT: Record<LevelName, string> = { INFO: "信息", WARNING: "警告", ERROR: "错误" };
 export const LEVEL_CLASS: Record<LevelName, string> = { INFO: "st-missing", WARNING: "st-candidates", ERROR: "st-issue" };
 export const eventLabel = (ev: LogEvent): string => EVENT_LABELS[ev.event] || ev.event;
-
 export const describe = (ev: LogEvent): string => {
   const t = (k: string) => (ev[k] === undefined || ev[k] === null ? "" : String(ev[k]));
   return [
@@ -30,7 +27,6 @@ export const describe = (ev: LogEvent): string => {
     t("error"),
   ].filter(Boolean).join(" · ");
 };
-
 const pad = (n: number) => String(n).padStart(2, "0");
 export const clock = (v: string): string => { const d = new Date(v); return Number.isNaN(d.getTime()) ? v : `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 export const dayLabel = (v: string): string => {

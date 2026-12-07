@@ -2,7 +2,6 @@ export type TransitionKind = "page" | "film" | "theme";
 const FOCUS_NAME = "film-focus";
 export const canTransition = (): boolean => typeof document.startViewTransition === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const filmPoster = (filmId: number): HTMLElement | null => document.querySelector<HTMLElement>(`.film-card[data-film="${filmId}"] .poster`);
-
 export const runTransition = (kind: TransitionKind, update: () => void | Promise<void>, hooks: { before?: () => void; after?: () => void } = {}): void => {
   if (!canTransition()) { void update(); return; }
   const root = document.documentElement;
@@ -16,13 +15,11 @@ export const runTransition = (kind: TransitionKind, update: () => void | Promise
   };
   transition.finished.then(cleanup, cleanup);
 };
-
 export const openFilmHooks = (filmId: number) => {
   const poster = filmPoster(filmId);
   return { before: () => { if (poster) poster.style.viewTransitionName = FOCUS_NAME; }, after: () => { if (poster) poster.style.viewTransitionName = ""; } };
 };
 export const closeFilmHooks = (filmId: number) => ({ after: () => { const p = filmPoster(filmId); if (p) p.style.viewTransitionName = FOCUS_NAME; } });
-
 export const setTransitionOrigin = (origin: Element | null | undefined): void => {
   const root = document.documentElement;
   if (!origin) { root.style.removeProperty("--vt-x"); root.style.removeProperty("--vt-y"); return; }

@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { THEMES, type Theme } from "../theme";
 import { ThemeIcon, ThemeTile } from "./ThemeIcon";
-
 export function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (theme: Theme, origin?: Element | null) => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const current = THEMES.find((i) => i.id === theme);
-
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
@@ -16,7 +14,6 @@ export function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (theme:
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onPointer); document.removeEventListener("keydown", onKey); };
   }, [open]);
-
   return (
     <div class="theme-menu" ref={root}>
       <button ref={button} class="nav-btn icon-btn" type="button" aria-haspopup="true" aria-expanded={open} aria-label={`主题：${current?.name ?? ""}，点开切换`} onClick={() => setOpen((v) => !v)}>

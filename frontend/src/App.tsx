@@ -14,7 +14,6 @@ import { Timeline } from "./pages/Timeline";
 import { href, useRoute, type RouteName } from "./router";
 import { readTheme, switchTheme, type Theme } from "./theme";
 import type { ConnectionStatus, SearchTask } from "./types";
-
 const NAV: { name: RouteName; label: string; path: string; icon: string }[] = [
   { name: "home", label: "藏馆", path: "/", icon: "M3 10l8-6 8 6v9H3z M9 19v-5h4v5" },
   { name: "films", label: "书目", path: "/films", icon: "M4 5h14M4 11h14M4 17h14" },
@@ -24,7 +23,6 @@ const NAV: { name: RouteName; label: string; path: string; icon: string }[] = [
   { name: "settings", label: "馆务", path: "/settings", icon: "M11 14a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M11 2v3M11 17v3M2 11h3M17 11h3" },
 ];
 const PAGE_TITLES: Record<RouteName, string> = { home: "藏馆", films: "书目", pick: "遴选", downloads: "在途", complete: "补全", timeline: "馆志", settings: "馆务", not_found: "页面不存在" };
-
 function StatusIndicator() {
   const tasks = useLoad<SearchTask[]>((s) => api<SearchTask[]>("/api/search-tasks?limit=10", { signal: s }), [], (d) => (d?.some((t) => t.status === "running" || t.status === "queued") ? 5000 : 30000));
   const status = useLoad<ConnectionStatus>((s) => api<ConnectionStatus>("/api/connection", { signal: s, timeoutMs: 20000 }), [], () => 60000);
@@ -44,11 +42,9 @@ function StatusIndicator() {
     </a>
   );
 }
-
 function StaleBanner() {
   return useStaleData() ? <div class="stale-banner" role="status">数据刷新失败，当前显示的可能不是最新内容，正在自动重试。</div> : null;
 }
-
 function TokenGate({ onSaved, message }: { onSaved: () => void; message: string }) {
   const [value, setValue] = useState(getToken());
   return (
@@ -62,7 +58,6 @@ function TokenGate({ onSaved, message }: { onSaved: () => void; message: string 
     </div>
   );
 }
-
 export function App() {
   const route = useRoute();
   const [theme, setTheme] = useState<Theme>(readTheme());
@@ -71,16 +66,13 @@ export function App() {
   const [epoch, setEpoch] = useState(0);
   const toastTimer = useRef<number | undefined>(undefined);
   const show = useCallback((msg: string) => { setToast(msg); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 4000); }, []);
-
   useEffect(() => { document.title = `${PAGE_TITLES[route.name]} · 电影藏馆`; }, [route.name]);
   useEffect(() => {
     const onAuth = (e: Event) => setAuthMessage((e as CustomEvent<string>).detail);
     window.addEventListener(AUTH_EVENT, onAuth);
     return () => window.removeEventListener(AUTH_EVENT, onAuth);
   }, []);
-
   if (authMessage) return <TokenGate message={authMessage} onSaved={() => { setAuthMessage(null); setEpoch((v) => v + 1); }} />;
-
   const page = route.name === "home" ? <Home playlistParam={route.query.get("playlist")} />
     : route.name === "films" ? <Films route={route} />
     : route.name === "pick" ? <Pick route={route} />
@@ -89,7 +81,6 @@ export function App() {
     : route.name === "timeline" ? <Timeline route={route} />
     : route.name === "settings" ? <Settings section={route.section ?? "services"} onThemeChange={setTheme} />
     : <main class="page"><div class="card empty"><strong>页面不存在</strong><a class="btn" href={href("/")}>回到藏馆</a></div></main>;
-
   return (
     <ToastContext.Provider value={{ show }}>
       <div key={epoch}>

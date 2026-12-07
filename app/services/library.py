@@ -1,12 +1,9 @@
 """Emby library scan orchestration."""
-
 from __future__ import annotations
-
 import asyncio
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
 from ..clients import EmbyClient
 from ..config import settings
 from ..database import connect
@@ -16,7 +13,6 @@ from ..queries import films as film_queries
 from ..security import safe_error
 from ..tasks import update_task_row
 from ..util import rows_to_dicts
-
 LIBRARY_RECHECK_INTERVAL_SECONDS = 5 * 60
 LIBRARY_RECHECK_LIMIT = 300
 OWNED_RECHECK_LIMIT = 60
@@ -27,8 +23,6 @@ _owned_misses: dict[int, float] = {}
 _last_recheck_monotonic: float | None = None
 _last_watch_sync: float | None = None
 _background_rechecks: set[asyncio.Task[int]] = set()
-
-
 async def library_details(
     emby: EmbyClient, title: str, year: int | None, tmdb_id: int | None = None, imdb_id: str | None = None, *, raise_errors: bool = False,
 ) -> tuple[str, str | None, str | None]:
@@ -43,13 +37,10 @@ async def library_details(
         if raise_errors:
             raise
         return "unknown", None, None
-
-
 async def hydrate_recent_emby_posters(items: list[dict[str, Any]]) -> None:
     if not items or not settings.emby_base_url or not settings.emby_api_key:
         return
     emby, sem = EmbyClient(), asyncio.Semaphore(3)
-
     async def hydrate(item: dict[str, Any]) -> None:
         if item.get("emby_item_id") or item.get("library_state") not in {"in_library", "strm"}:
             return
@@ -63,30 +54,21 @@ async def hydrate_recent_emby_posters(items: list[dict[str, Any]]) -> None:
         item["emby_item_id"], item["emby_image_tag"] = emby_item_id, image_tag
         with connect() as conn:
             conn.execute("UPDATE playlist_items SET emby_item_id=?,emby_image_tag=? WHERE id=?", (emby_item_id, image_tag, item["id"]))
-
     await asyncio.gather(*(hydrate(item) for item in items))
-
-
 def library_recheck_due() -> bool:
     return _last_recheck_monotonic is None or time.monotonic() - _last_recheck_monotonic >= LIBRARY_RECHECK_INTERVAL_SECONDS
-
-
 def kick_library_recheck() -> None:
     if not library_recheck_due():
         return
-
     async def run() -> int:
         try:
             return await recheck_library_states()
         except Exception as exc:
             event_logger().warning("library_recheck_failed", extra={"error": safe_error(exc)})
             return 0
-
     task = asyncio.get_running_loop().create_task(run())
     _background_rechecks.add(task)
     task.add_done_callback(_background_rechecks.discard)
-
-
 async def recheck_library_states(item_ids: list[int] | None = None) -> int:
     global _last_recheck_monotonic
     if item_ids is None:
@@ -106,7 +88,6 @@ async def recheck_library_states(item_ids: list[int] | None = None) -> int:
     if not items:
         return 0
     emby, sem, arrived = EmbyClient(), asyncio.Semaphore(3), 0
-
     async def inspect(item: dict[str, Any]) -> None:
         nonlocal arrived
         async with sem:
@@ -123,28 +104,19 @@ async def recheck_library_states(item_ids: list[int] | None = None) -> int:
         arrived += lib_state == "in_library" and item.get("library_state") != "in_library"
         with connect() as conn:
             film_queries.save_library_state(conn, iid, lib_state, emby_item_id, image_tag, facts)
-
     await asyncio.gather(*(inspect(item) for item in items))
     return arrived
-
-
 def update_library_task(task_id: int, **values: Any) -> None:
     update_task_row("library_scan_tasks", {"status", "completed", "in_library", "strm", "error_message"}, task_id, "无效的入库任务字段", **values)
-
-
 def summarize_versions(versions: list[dict[str, Any]]) -> dict[str, Any]:
     tiers = [v["tier"] for v in versions if v.get("tier")]
     sizes = [int(v["size"]) for v in versions if v.get("size")]
     return {"tier": max(tiers) if tiers else None, "size": sum(sizes) if sizes else None, "copies": len(versions)}
-
-
 async def library_facts(emby: EmbyClient, tmdb_id: Any, imdb_id: Any) -> dict[str, Any] | None:
     try:
         return summarize_versions(await emby.versions(tmdb_id, imdb_id))
     except Exception:
         return None
-
-
 async def run_library_scan(task_id: int) -> None:
     try:
         with connect() as conn:
@@ -154,7 +126,6 @@ async def run_library_scan(task_id: int) -> None:
             items = rows_to_dicts(conn.execute("SELECT * FROM playlist_items WHERE playlist_id=? ORDER BY rank_no", (task["playlist_id"],)).fetchall())
         update_library_task(task_id, status="running")
         sem, emby, by_id = asyncio.Semaphore(6), EmbyClient(), {int(i["id"]): i for i in items}
-
         async def inspect(item: dict[str, Any]) -> tuple[int, str, str | None, str | None, str | None, dict[str, Any] | None]:
             async with sem:
                 try:
@@ -166,7 +137,6 @@ async def run_library_scan(task_id: int) -> None:
                     return int(item["id"]), lib_state, emby_item_id, image_tag, None, facts
                 except Exception as exc:
                     return int(item["id"]), "unknown", None, None, safe_error(exc), None
-
         completed = in_library = strm = 0
         errors: list[str] = []
         for future in asyncio.as_completed([inspect(item) for item in items]):
@@ -194,12 +164,8 @@ async def run_library_scan(task_id: int) -> None:
         raise
     except Exception as exc:
         update_library_task(task_id, status="failed", error_message=safe_error(exc))
-
-
 def watch_sync_due() -> bool:
     return _last_watch_sync is None or time.monotonic() - _last_watch_sync >= WATCH_SYNC_SECONDS
-
-
 async def sync_watch_state() -> int:
     global _last_watch_sync
     tmdb_ids, imdb_ids = await EmbyClient().played_movies()

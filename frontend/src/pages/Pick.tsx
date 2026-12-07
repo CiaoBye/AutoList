@@ -13,13 +13,11 @@ import { storageGet, storageSet, useAction, useLoad, useToast } from "../hooks";
 import { readLastPick, rememberLastPick } from "../lastPick";
 import { href, navigate, type Route } from "../router";
 import type { PickBucket, PickItem, PickPage, SelectionItem, SubmitResult, SubmitStatus } from "../types";
-
 const BUCKET_LABELS: Record<PickBucket | "all", string> = { all: "全部", candidates: "待挑选", selected: "已选定", upgrade: "升级", no_eligible: "等待资源", stalled: "下载停滞" };
 const BUCKETS: (PickBucket | "all")[] = ["all", "candidates", "selected", "upgrade", "stalled", "no_eligible"];
 const EXPIRY_KEY = "autolist.pick.expiry-dismissed";
 const selectionTitle = (i: SelectionItem) => i.tmdb_title || i.chinese_title || i.original_title;
 const expiringSoon = (items: PickItem[]) => items.filter((f) => f.candidates_expire_at && new Date(f.candidates_expire_at).getTime() - Date.now() <= 86400000 && f.candidates.some((c) => !c.in_selection));
-
 function describeResult(r: SubmitResult): string {
   const parts = [`已提交 ${r.submitted} 部`];
   if (r.skipped.length) parts.push(`跳过 ${r.skipped.length} 部（${[...new Set(r.skipped.map((i) => i.reason))].join("、")}）`);
@@ -29,7 +27,6 @@ function describeResult(r: SubmitResult): string {
   if (r.blocked_site.length) parts.push(`${r.blocked_site.length} 个无法确认种子仍在站点，已暂缓（${[...new Set(r.blocked_site.map((i) => i.reason))].join("、")}）`);
   return parts.join("；");
 }
-
 function CurrentReleases({ film }: { film: PickItem }) {
   if ((film.bucket !== "upgrade" && film.bucket !== "stalled") || !film.current.length) return null;
   return (
@@ -46,7 +43,6 @@ function CurrentReleases({ film }: { film: PickItem }) {
     </>
   );
 }
-
 function PickGroup({ film, busy, onToggle, onSearch, onRelease, onClear, onDismiss }: {
   film: PickItem; busy: boolean; onToggle: (cid: string) => void; onSearch: (fid: number) => void;
   onRelease: (film: PickItem, candidate: PickItem["excluded_candidates"][number]) => void; onClear: (fid: number) => void; onDismiss: (fid: number) => void;
@@ -84,7 +80,6 @@ function PickGroup({ film, busy, onToggle, onSearch, onRelease, onClear, onDismi
     </section>
   );
 }
-
 export function Pick({ route }: { route: Route }) {
   const toast = useToast();
   const { busy: actBusy, run } = useAction();
@@ -95,7 +90,6 @@ export function Pick({ route }: { route: Route }) {
   const [result, setResult] = useState<string | null>(null);
   const [dismissedExpiry, setDismissedExpiry] = useState<string | null>(() => storageGet(EXPIRY_KEY));
   const busy = actBusy || submitting;
-
   const picks = useLoad<PickPage>(
     (signal) => { const s = new URLSearchParams({ status }); if (playlist) s.set("playlist_id", playlist); return api<PickPage>(`/api/picks?${s.toString()}`, { signal }); },
     [status, playlist],
@@ -103,7 +97,6 @@ export function Pick({ route }: { route: Route }) {
     `picks:${status}:${playlist}`,
   );
   const selection = useLoad<SelectionItem[]>((s) => api<SelectionItem[]>("/api/selection", { signal: s }), [], undefined, "selection");
-
   const scrolled = useRef(false);
   useEffect(() => {
     if (scrolled.current || !picks.data) return;
@@ -112,10 +105,8 @@ export function Pick({ route }: { route: Route }) {
     const card = filmId ? document.getElementById(`pick-card-${filmId}`) : null;
     if (card) window.requestAnimationFrame(() => (card.querySelector<HTMLElement>(".candidate.is-selected") ?? card).scrollIntoView({ block: "center" }));
   }, [picks.data]);
-
   const reloadAll = async () => { await Promise.all([picks.reload(), selection.reload()]); };
   const act = (fn: () => Promise<unknown>, ok: string) => void run(fn, ok, reloadAll);
-
   const toggle = (cid: string) => {
     const film = picks.data?.items.find((i) => i.candidates.some((c) => c.id === cid || c.site_options.some((o) => o.id === cid)));
     if (film && !film.candidates.some((c) => c.site_options.some((o) => o.id === cid && o.in_selection))) rememberLastPick(film.id);
@@ -132,7 +123,6 @@ export function Pick({ route }: { route: Route }) {
   };
   const dismissFailure = (fid: number) => act(() => api(`/api/films/${fid}/dismiss-failure`, { method: "POST" }), "已忽略提交失败（提交记录保留）");
   const search = (fid: number) => act(() => api(`/api/films/${fid}/search`, { method: "POST" }), "已开始寻片，完成后会回到这里");
-
   const waitForSubmission = async (): Promise<boolean> => {
     for (let i = 0; i < 200; i += 1) {
       await new Promise((r) => window.setTimeout(r, 3000));
@@ -154,7 +144,6 @@ export function Pick({ route }: { route: Route }) {
       setResult(msg); toast.show(msg); await reloadAll();
     } finally { setSubmitting(false); }
   };
-
   const data = picks.data;
   const expiring = data ? expiringSoon(data.items) : [];
   const expiryKey = expiring.map((f) => `${f.id}:${f.candidates_expire_at}`).join(",");
@@ -165,7 +154,6 @@ export function Pick({ route }: { route: Route }) {
   const alreadyDownloading = items.filter((i) => i.library_state !== "in_library" && i.downloading).length;
   const skipped = inLibrary + alreadyDownloading;
   const submittable = items.filter((i) => i.context_available && i.library_state !== "in_library" && !i.downloading).length;
-
   return (
     <main class="page page-reading">
       <div class="page-head">
@@ -180,7 +168,6 @@ export function Pick({ route }: { route: Route }) {
           </label>
         ) : null}
       </div>
-
       {data ? (
         <div class="chips" role="group" aria-label="按挑选状态筛选">
           {BUCKETS.filter((b) => b === "all" || b === status || data.counts[b] > 0).map((b) => (
@@ -190,21 +177,18 @@ export function Pick({ route }: { route: Route }) {
           ))}
         </div>
       ) : null}
-
       {expiring.length && dismissedExpiry !== expiryKey ? (
         <div class="notice" role="status">
           <span>{expiring.length} 部影片没选定的候选将在 24 小时内自动清除（{expiring.slice(0, 3).map((f) => f.title).join("、")}{expiring.length > 3 ? " 等" : ""}），清除后它们回到缺片，之后重新寻片；已选定的保留</span>
           <button class="btn btn-small" type="button" onClick={() => { setDismissedExpiry(expiryKey); storageSet(EXPIRY_KEY, expiryKey); }}>知道了</button>
         </div>
       ) : null}
-
       {data?.searching ? (
         <div class="notice pick-searching" role="status">
           <span>寻片进行中 <span class="num">{data.searching.completed} / {data.searching.total}</span>，搜完的影片会陆续出现在这里</span>
           <a class="btn btn-small" href={href("/timeline", { task: data.searching.task_id })}>查看进度</a>
         </div>
       ) : null}
-
       {picks.error && !data ? <ErrorNotice message={`遴选读取失败：${picks.error.message}`} onRetry={() => void picks.reload()} /> : null}
       {!data && !picks.error ? <CardsSkeleton cards={3} /> : null}
       {data && !data.items.length && !data.searching ? (
@@ -212,13 +196,10 @@ export function Pick({ route }: { route: Route }) {
           <a class="btn btn-primary" href={status === "all" ? href("/") : href("/pick")}>{status === "all" ? "回到藏馆寻片" : "查看全部"}</a>
         </EmptyState>
       ) : null}
-
       <div class="pick-list">
         {data?.items.map((f) => <PickGroup key={f.id} film={f} busy={busy} onToggle={toggle} onSearch={search} onRelease={release} onClear={clearCandidates} onDismiss={dismissFailure} />)}
       </div>
-
       {result ? <div class="notice pick-result" role="status">提交结果：{result}<a class="btn btn-small" href={href("/timeline")}>查看馆志</a></div> : null}
-
       {items.length ? (
         <aside class="tray" aria-label="待入馆清单">
           <div class="tray-panel">

@@ -1,16 +1,12 @@
 """AutoList HTTP routes for playlists."""
-
 from __future__ import annotations
-
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
-
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-
 from ..clients import EmbyClient
 from ..config import settings
 from ..database import connect, json_value
@@ -28,10 +24,7 @@ from ..services.library import run_library_scan
 from ..state import fetch_once, poster_cache, remember_poster
 from ..tasks import LIBRARY, RECOGNITION, active_playlist_task, cancel_playlist_tasks
 from ..util import raster_image_media_type, to_int
-
 router = APIRouter()
-
-
 @router.get("/api/playlist-items/{playlist_item_id}/poster")
 async def playlist_item_poster(playlist_item_id: int, tag: str = "") -> Response:
     with connect() as conn:
@@ -58,14 +51,11 @@ async def playlist_item_poster(playlist_item_id: int, tag: str = "") -> Response
             if not settings.tmdb_api_key:
                 raise
             from .images import FALLBACK_POSTER_CACHE, playlist_item_tmdb_poster
-
             resp = await playlist_item_tmdb_poster(playlist_item_id)
             resp.headers["Cache-Control"] = FALLBACK_POSTER_CACHE
             return resp
         remember_poster(cache_key, (content, media_type))
     return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
-
-
 @router.post("/api/playlists/import/preview", response_model=ImportPreview)
 async def preview_playlist_import(payload: ImportPayload) -> dict[str, Any]:
     try:
@@ -75,8 +65,6 @@ async def preview_playlist_import(payload: ImportPayload) -> dict[str, Any]:
     if not items:
         raise HTTPException(422, "没有获取到可导入的电影")
     return {"name": payload.name or source_name, "count": len(items), "source_type": source.get("source_type"), "sample": items[:8]}
-
-
 @router.post("/api/playlists/import", response_model=PlaylistImported)
 async def import_playlist(payload: ImportPayload) -> dict[str, Any]:
     try:
@@ -96,8 +84,6 @@ async def import_playlist(payload: ImportPayload) -> dict[str, Any]:
         RECOGNITION.start(task_id, run_recognition(task_id))
     event_logger().info("playlist_imported", extra={"total": len(items), "detail": f"导入片单【{name}】，共 {len(items)} 部影片"})
     return {"id": playlist_id, "name": name, "count": len(items), "recognition_task_id": task_id, "recognition_note": note}
-
-
 @router.post("/api/playlists/{playlist_id}/refresh-source")
 async def refresh_playlist_source(playlist_id: int) -> dict[str, Any]:
     lock = playlist_sync_lock(playlist_id)
@@ -105,8 +91,6 @@ async def refresh_playlist_source(playlist_id: int) -> dict[str, Any]:
         raise HTTPException(409, "该片单已有同步任务运行，请等待完成")
     async with lock:
         return await _refresh_playlist_source_unlocked(playlist_id)
-
-
 async def _refresh_playlist_source_unlocked(playlist_id: int) -> dict[str, Any]:
     with connect() as conn:
         if not (playlist := queries.get_playlist(conn, playlist_id)):
@@ -158,14 +142,10 @@ async def _refresh_playlist_source_unlocked(playlist_id: int) -> dict[str, Any]:
         queries.delete_items(conn, stale_ids)
         queries.mark_playlist_synced(conn, playlist_id, source.get("source_name"))
     return {"id": playlist_id, "count": len(items), "message": f"已从来源刷新 {len(items)} 部电影"}
-
-
 @router.get("/api/playlists", response_model=list[PlaylistRow])
 async def playlists() -> list[dict[str, Any]]:
     with connect() as conn:
         return queries.playlists_with_counts(conn)
-
-
 @router.put("/api/playlists/{playlist_id}/automation")
 async def configure_playlist_automation(playlist_id: int, payload: PlaylistAutomationPayload) -> dict[str, Any]:
     if payload.auto_select:
@@ -175,13 +155,9 @@ async def configure_playlist_automation(playlist_id: int, payload: PlaylistAutom
             raise HTTPException(404, "片单不存在")
         queries.set_playlist_automation(conn, playlist_id, enabled=payload.enabled, batch_size=payload.batch_size)
     return {"id": playlist_id, **payload.model_dump(), "auto_select": False, "auto_download": False}
-
-
 @router.post("/api/playlists/{playlist_id}/automation/run", response_model=AutomationStarted)
 async def run_playlist_automation_now(playlist_id: int) -> dict[str, Any]:
     return await start_playlist_automation(playlist_id)
-
-
 @router.put("/api/playlists/{playlist_id}/sync-settings")
 async def configure_playlist_sync(playlist_id: int, payload: PlaylistSyncPayload) -> dict[str, Any]:
     with connect() as conn:
@@ -192,13 +168,9 @@ async def configure_playlist_sync(playlist_id: int, payload: PlaylistSyncPayload
         next_sync = (datetime.now(timezone.utc) + timedelta(hours=payload.interval_hours)).isoformat() if payload.enabled else None
         queries.set_playlist_sync(conn, playlist_id, enabled=payload.enabled, interval_hours=payload.interval_hours, next_sync_at=next_sync)
     return {"id": playlist_id, **payload.model_dump(), "next_sync_at": next_sync}
-
-
 @router.post("/api/playlists/{playlist_id}/sync-now", response_model=PlaylistSynced)
 async def sync_playlist_now(playlist_id: int) -> dict[str, Any]:
     return await sync_playlist_incremental(playlist_id)
-
-
 @router.post("/api/playlists/{playlist_id}/library-scan")
 async def scan_playlist_library(playlist_id: int) -> dict[str, Any]:
     if not settings.emby_base_url or not settings.emby_api_key:
@@ -221,8 +193,6 @@ async def scan_playlist_library(playlist_id: int) -> dict[str, Any]:
         raise
     LIBRARY.start(task_id, run_library_scan(task_id))
     return {"id": task_id, "message": f"开始刷新 {total} 部影片的 Emby 状态"}
-
-
 @router.put("/api/playlists/{playlist_id}")
 async def update_playlist(playlist_id: int, payload: PlaylistUpdatePayload) -> dict[str, Any]:
     with connect() as conn:
@@ -230,8 +200,6 @@ async def update_playlist(playlist_id: int, payload: PlaylistUpdatePayload) -> d
             raise HTTPException(404, "片单不存在")
         queries.rename_playlist(conn, playlist_id, payload.name.strip())
     return {"id": playlist_id, "name": payload.name.strip()}
-
-
 @router.post("/api/playlists/reorder")
 async def reorder_playlists(payload: PlaylistOrderPayload) -> dict[str, Any]:
     with connect() as conn:
@@ -240,8 +208,6 @@ async def reorder_playlists(payload: PlaylistOrderPayload) -> dict[str, Any]:
             raise HTTPException(422, "排序列表必须包含全部片单")
         queries.set_playlist_positions(conn, payload.ids)
     return {"ids": payload.ids}
-
-
 @router.post("/api/playlists/{playlist_id}/recognize")
 async def recognize_playlist(playlist_id: int, mode: Literal["missing", "verify"] = "missing") -> dict[str, Any]:
     if (err := RECOGNITION.capacity_error()) is not None:
@@ -263,8 +229,6 @@ async def recognize_playlist(playlist_id: int, mode: Literal["missing", "verify"
         raise
     RECOGNITION.start(task_id, run_recognition(task_id))
     return {"id": task_id, "status": "queued", "total": total}
-
-
 @router.delete("/api/playlists/{playlist_id}")
 async def delete_playlist(playlist_id: int) -> dict[str, Any]:
     with connect() as conn:

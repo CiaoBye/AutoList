@@ -1,13 +1,9 @@
 """挑选台：有候选、已选定与无合格资源的影片。"""
-
 from __future__ import annotations
-
 import asyncio
 import time
 from typing import Any
-
 from fastapi import APIRouter, HTTPException
-
 from ..candidate_policy import parse_resolution
 from ..clients import EmbyClient
 from ..config import settings
@@ -25,12 +21,9 @@ from ..services.search import resolution_height
 from ..services.transmission_snapshot import _current_downloads_cached
 from ..state import raw_candidates
 from ..util import to_int
-
 router = APIRouter()
 PICK_BUCKETS = ("candidates", "selected", "upgrade", "no_eligible", "stalled")
 _VIEWS_CACHE: dict[tuple[Any, ...], dict[int, dict[str, Any]]] = {}
-
-
 def _build_views(conn: Any, chosen_ids: list[int]) -> dict[int, dict[str, Any]]:
     key = (db_read_version(conn), int(time.time() // 60), _key_id(), tuple(chosen_ids))
     if (cached := _VIEWS_CACHE.get(key)) is not None:
@@ -44,8 +37,6 @@ def _build_views(conn: Any, chosen_ids: list[int]) -> dict[int, dict[str, Any]]:
         _VIEWS_CACHE.clear()
     _VIEWS_CACHE[key] = views
     return views
-
-
 def _pick_bucket(film: dict[str, Any]) -> str | None:
     st, issues = film["status"], film["issues"]
     if st in {"candidates", "selected"}:
@@ -55,8 +46,6 @@ def _pick_bucket(film: dict[str, Any]) -> str | None:
     if st == "missing" and "no_eligible" in issues:
         return "no_eligible"
     return "upgrade" if st == "in_library" and "upgrade_ready" in issues else None
-
-
 async def _current_releases(films: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
     current: dict[int, list[dict[str, Any]]] = {}
     upgrades, stalled = [f for f in films if f["bucket"] == "upgrade"], [f for f in films if f["bucket"] == "stalled"]
@@ -67,7 +56,6 @@ async def _current_releases(films: list[dict[str, Any]]) -> dict[int, list[dict[
             except Exception:
                 found = []
             return film["id"], [{"kind": "library", "name": i["name"], "size": i["size"], "resolution": f"{i['tier']}p" if i.get("tier") else None} for i in found]
-
         current.update(await asyncio.gather(*(versions(f) for f in upgrades)))
     if stalled:
         try:
@@ -89,12 +77,8 @@ async def _current_releases(films: list[dict[str, Any]]) -> dict[int, list[dict[
                     })
             current[film["id"]] = releases
     return current
-
-
 def _original_height(releases: list[dict[str, Any]]) -> int | None:
     return max((h for r in releases if r["kind"] == "download" and (h := resolution_height(parse_resolution(str(r["name"]).upper())))), default=None)
-
-
 @router.get("/api/picks", response_model=PickPage)
 async def picks(playlist_id: int | None = None, status: str = "all") -> dict[str, Any]:
     if status != "all" and status not in PICK_BUCKETS:

@@ -14,9 +14,7 @@ import { rememberLastPick } from "../lastPick";
 import { href } from "../router";
 import { LIFECYCLE_CLASS, TRANSFER_LABELS } from "../status";
 import type { FilmDetail, TmdbMatch } from "../types";
-
 type Step = { title: string; detail: string; state: "done" | "now" | "todo" };
-
 function buildSteps(film: FilmDetail): Step[] {
   const recognized = film.tmdb_id !== null;
   const checked = ["in_library", "not_found", "strm"].includes(film.library_state || "");
@@ -31,20 +29,17 @@ function buildSteps(film: FilmDetail): Step[] {
     { title: "下载并入馆", detail: film.transfer ? TRANSFER_LABELS[film.transfer] : "", state: st(inLib, film.status === "selected" || film.status === "downloading") },
   ];
 }
-
 function IdentityFix({ film, busy, onRun }: { film: FilmDetail; busy: boolean; onRun: (fn: () => Promise<unknown>, ok: string) => Promise<boolean> }) {
   const [query, setQuery] = useState(film.original_title);
   const [matches, setMatches] = useState<TmdbMatch[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const search = async (e: Event) => {
     e.preventDefault(); setSearching(true); setError(null);
     try { setMatches(await api<TmdbMatch[]>(`/api/films/${film.id}/tmdb-matches?q=${encodeURIComponent(query.trim())}`)); }
     catch (err) { setError(err instanceof ApiError ? err.message : "TMDB 搜索失败"); }
     finally { setSearching(false); }
   };
-
   return (
     <details class="panel identity" open={film.status === "unrecognized"}>
       <summary>{film.status === "unrecognized" ? "识别这部影片" : "识别不对？"}</summary>
@@ -75,14 +70,12 @@ function IdentityFix({ film, busy, onRun }: { film: FilmDetail; busy: boolean; o
     </details>
   );
 }
-
 export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const { busy, run } = useAction();
   const closeRef = useRef<HTMLButtonElement>(null);
   const film = useLoad<FilmDetail>((signal) => api<FilmDetail>(`/api/films/${id}`, { signal }), [id], (d) => (d?.status === "searching" || d?.upgrade_searching ? 4000 : null), `film:${id}`);
   useEffect(() => { closeRef.current?.focus(); }, [id]);
   useEscClose(onClose, true, [id]);
-
   const act = (fn: () => Promise<unknown>, success: string) => run(fn, success, async () => { await film.reload(); onChanged(); });
   const data = film.data;
   const search = () => act(() => api(`/api/films/${id}/search`, { method: "POST" }), "已开始寻片");
@@ -90,7 +83,6 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
     if (!data?.candidates.some((c) => c.site_options.some((o) => o.id === cid && o.in_selection))) rememberLastPick(id);
     return act(() => api(`/api/selection/items/${encodeURIComponent(cid)}`, { method: "POST" }), "已更新待入馆清单");
   };
-
   return (
     <DrawerLayer>
       <button class="drawer-backdrop" type="button" aria-label="关闭影片详情" tabIndex={-1} onClick={onClose} />

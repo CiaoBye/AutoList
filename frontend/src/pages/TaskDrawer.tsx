@@ -5,10 +5,8 @@ import { VerifyLink } from "../components/VerifyLink";
 import { formatTime } from "../format";
 import { useAction, useEscClose, useLoad } from "../hooks";
 import type { SearchAttempts, SearchTask, SearchTaskLog, SearchTaskStarted } from "../types";
-
 const STATUS_TEXT: Record<string, string> = { queued: "排队中", running: "进行中", completed: "已完成", partial: "部分完成", failed: "失败", cancelled: "已取消", interrupted: "服务重启中断", archived: "已归档" };
 interface TaskBundle { task: SearchTask; attempts: SearchAttempts; logs: SearchTaskLog[]; }
-
 export function TaskDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: (newId?: number) => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const bundle = useLoad<TaskBundle>(
@@ -26,13 +24,11 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
   const { busy, run } = useAction();
   useEffect(() => { closeRef.current?.focus(); }, [id]);
   useEscClose(onClose, false, [id]);
-
   const data = bundle.data;
   const task = data?.task;
   const running = task ? ["queued", "running"].includes(task.status) : false;
   const failed = Number(task?.attempt_summary.failed || 0);
   const followup = (action: "retry" | "restart", success: string) => void run(() => api<SearchTaskStarted>(`/api/search-tasks/${id}/${action}`, { method: "POST" }), success, () => onChanged());
-
   return (
     <DrawerLayer>
       <button class="drawer-backdrop" type="button" aria-label="关闭任务详情" tabIndex={-1} onClick={onClose} />

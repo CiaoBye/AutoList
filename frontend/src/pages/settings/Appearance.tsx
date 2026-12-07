@@ -5,13 +5,11 @@ import { useToast } from "../../hooks";
 import { readTheme, switchTheme, THEMES, type Theme } from "../../theme";
 import { CardHead, DirtyNote, SectionHead, SwitchRow, useAction } from "./shared";
 import { useSettingsForm } from "./useSettingsForm";
-
 export const STRENGTH_TEXT: Record<string, string> = {
   missing: "服务端未启用访问令牌：同一网络内任何人都能访问。只适合可信内网；映射到公网前务必设置 AUTOLIST_ACCESS_TOKEN。",
   weak: "服务端访问令牌强度不足，请更换为至少 32 个字符的随机令牌。",
   strong: "服务端已启用访问令牌。",
 };
-
 export function Appearance({ onThemeChange }: { onThemeChange: (theme: Theme) => void }) {
   const toast = useToast();
   const [theme, setTheme] = useState<Theme>(readTheme());
@@ -19,7 +17,6 @@ export function Appearance({ onThemeChange }: { onThemeChange: (theme: Theme) =>
   const [hasToken, setHasToken] = useState(Boolean(getToken()));
   const { settings, form, set, dirty, save, reset } = useSettingsForm(["dashboard_random_posters"]);
   const { busy, run } = useAction();
-
   return (
     <div class="settings-form">
       <SectionHead title="外观" />
@@ -37,7 +34,6 @@ export function Appearance({ onThemeChange }: { onThemeChange: (theme: Theme) =>
           </div>
         </div>
       </section>
-
       <form class="card setting-card" aria-labelledby="appearance-home" onSubmit={(e) => { e.preventDefault(); void run(save, "首页设置已保存"); }}>
         <CardHead id="appearance-home" title="藏馆首页" />
         {settings.data ? (
@@ -50,7 +46,6 @@ export function Appearance({ onThemeChange }: { onThemeChange: (theme: Theme) =>
           </>
         ) : <p class="muted setting-card-body">正在读取设置……</p>}
       </form>
-
       {settings.data?.access_token_strength !== "missing" || hasToken ? (
         <form class="card setting-card" aria-labelledby="appearance-token" onSubmit={(e) => { e.preventDefault(); setToken(token); setHasToken(Boolean(token.trim())); setTokenDraft(""); toast.show(token.trim() ? "已保存到本机浏览器" : "已清除本机令牌"); }}>
           <CardHead id="appearance-token" title="访问令牌" />

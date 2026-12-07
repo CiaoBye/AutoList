@@ -4,13 +4,10 @@ import io
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlparse
-
 import httpx
 from defusedxml import ElementTree as ET
-
 from .config import settings
 from .outbound import safe_request
-
 ALLOWED_HOSTS = {
     "letterboxd.com", "www.letterboxd.com", "imdb.com", "www.imdb.com",
     "mdblist.com", "www.mdblist.com", "api.mdblist.com",
@@ -25,8 +22,6 @@ _IMDB_QUERY = (
     "absolutePosition listItem { ... on Title { id titleText { text } originalTitleText { text } "
     "releaseYear { year } titleType { id } } } } } pageInfo { hasNextPage endCursor } } } }"
 )
-
-
 def validate_source_url(raw_url: str) -> tuple[str, str]:
     url = raw_url.strip()
     parsed = urlparse(url)
@@ -36,8 +31,6 @@ def validate_source_url(raw_url: str) -> tuple[str, str]:
     if any(_SENSITIVE_QS.fullmatch(k) for k, _ in parse_qsl(parsed.query, keep_blank_values=True)):
         raise ValueError("片单地址不能包含 API Key、Token 或密码参数")
     return url, host
-
-
 def parse_csv_items(content: str) -> tuple[str | None, list[dict[str, Any]]]:
     rows = list(csv.DictReader(io.StringIO(content.lstrip("\ufeff"))))
     if len(rows) > 200_000:
@@ -57,19 +50,15 @@ def parse_csv_items(content: str) -> tuple[str | None, list[dict[str, Any]]]:
             "year": int(year) if str(year or "").isdigit() else None, "chinese_title": None,
         })
     return None, items
-
-
 class PlaylistSourceFetcher:
     def __init__(self) -> None:
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/138.0 Safari/537.36",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7",
         }
-
     @staticmethod
     def _proxy() -> str | None:
         return settings.outbound_proxy_url if settings.tmdb_proxy_enabled and settings.outbound_proxy_url else None
-
     async def fetch(self, raw_url: str, limit: int = 5000) -> dict[str, Any]:
         url, host = validate_source_url(raw_url)
         limit = max(1, min(int(limit or 5000), 10000))
@@ -77,12 +66,10 @@ class PlaylistSourceFetcher:
             if dom in host:
                 return await fn(url, limit)
         raise ValueError("无法识别片单来源")
-
     def _tmdb_auth(self) -> tuple[dict[str, str], dict[str, str]]:
         if not (key := settings.tmdb_api_key.strip()):
             raise ValueError("请先在馆务中配置 TMDB API Key")
         return ({"Authorization": f"Bearer {key}"}, {}) if (key.startswith("eyJ") or len(key) > 80) else ({}, {"api_key": key})
-
     async def _tmdb(self, url: str, limit: int) -> dict[str, Any]:
         path, (headers, auth), proxy = urlparse(url).path.strip("/"), self._tmdb_auth(), self._proxy()
         req_headers = {**self.headers, **headers}
@@ -112,7 +99,6 @@ class PlaylistSourceFetcher:
             for i, e in enumerate(entries, start=1) if e.get("media_type") in (None, "movie") and (title := e.get("original_title") or e.get("title"))
         ]
         return {"source_type": "tmdb", "source_name": name or "TMDB 片单", "source_url": url, "items": items}
-
     async def _mdblist(self, url: str, limit: int) -> dict[str, Any]:
         clean = url.split("?", 1)[0].rstrip("/")
         path = re.sub(r"/(?:json|items)$", "", re.sub(r"/json$", "", urlparse(clean).path.rstrip("/")))
@@ -135,7 +121,6 @@ class PlaylistSourceFetcher:
             year = e.get("year") or e.get("release_year")
             items.append({"rank_no": idx, "imdb_id": imdb_id, "tmdb_id": tmdb_id, "original_title": title or imdb_id or f"TMDB {tmdb_id}", "year": int(year) if str(year or "").isdigit() else None, "chinese_title": None})
         return {"source_type": "mdblist", "source_name": "MDBList 片单", "source_url": url, "items": items}
-
     async def _letterboxd(self, url: str, limit: int) -> dict[str, Any]:
         segs = urlparse(url.split("?", 1)[0].rstrip("/")).path.strip("/").split("/")
         if "list" not in segs or segs.index("list") + 1 >= len(segs):
@@ -194,7 +179,6 @@ class PlaylistSourceFetcher:
                     break
                 page += 1
         return {"source_type": "letterboxd", "source_name": name, "source_url": url, "items": all_items}
-
     async def letterboxd_film_ids(self, slug: str) -> tuple[int | None, str | None]:
         if not LETTERBOXD_SLUG.fullmatch(slug):
             raise ValueError("Letterboxd 影片标识无效")
@@ -205,7 +189,6 @@ class PlaylistSourceFetcher:
         html = resp.text
         tt, tid, iid = re.search(r'data-tmdb-type="([a-z]+)"', html), re.search(r'data-tmdb-id="(\d+)"', html), re.search(r"imdb\.com/title/(tt\d{5,10})", html)
         return (int(tid.group(1)) if tid and (not tt or tt.group(1) == "movie") else None), (iid.group(1) if iid else None)
-
     async def _imdb(self, url: str, limit: int) -> dict[str, Any]:
         path = urlparse(url).path.rstrip("/")
         if lm := re.search(r"/list/(ls\d+)", path):

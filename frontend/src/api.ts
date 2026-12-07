@@ -1,16 +1,13 @@
 const TOKEN_KEY = "autolist-access-token";
 const DEFAULT_TIMEOUT_MS = 30000;
 export const AUTH_EVENT = "autolist-auth-required";
-
 export class ApiError extends Error {
   readonly status: number;
   constructor(message: string, status: number) { super(message); this.name = "ApiError"; this.status = status; }
 }
-
 export const getToken = (): string => { try { return (localStorage.getItem(TOKEN_KEY) || "").trim(); } catch { return ""; } };
 export const setToken = (value: string): void => { try { const t = value.trim(); if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } };
 const notifyAuthRequired = (detail: string) => window.dispatchEvent(new CustomEvent<string>(AUTH_EVENT, { detail }));
-
 const detailMessage = (detail: unknown, fallback: string): string => {
   if (typeof detail === "string" && detail.trim()) return detail;
   if (Array.isArray(detail)) {
@@ -19,7 +16,6 @@ const detailMessage = (detail: unknown, fallback: string): string => {
   }
   return fallback;
 };
-
 export async function api<T>(path: string, options: { method?: string; body?: unknown; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
   const method = (options.method || "GET").toUpperCase();
   const controller = new AbortController();

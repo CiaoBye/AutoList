@@ -4,18 +4,12 @@
 ``openapi-typescript`` 把它转成 TypeScript 类型。改动接口返回格式后运行
 ``.venv/bin/python scripts/export_openapi.py`` 更新快照。
 """
-
 from __future__ import annotations
-
 import json
 from pathlib import Path
-
 SNAPSHOT_PATH = Path(__file__).resolve().parent.parent / "frontend" / "openapi.json"
-
-
 def openapi_document() -> str:
     from .main import app
-
     document = json.loads(json.dumps(app.openapi()))
     document.get("info", {}).pop("version", None)
     return json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"

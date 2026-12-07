@@ -1,7 +1,6 @@
 import { api, ApiError } from "../api";
 import { useToast } from "../hooks";
 import type { SiteCheck } from "../types";
-
 export function VerifyLink({ url, siteId, onChecked }: { url: string; siteId: number | null; onChecked?: () => void }) {
   const toast = useToast();
   const recheckOnReturn = () => {

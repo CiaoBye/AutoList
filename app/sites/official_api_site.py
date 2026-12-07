@@ -1,27 +1,17 @@
 """某站点官方搜索接口：不经过网页，因此不受二次验证影响。"""
-
 from __future__ import annotations
-
 from typing import Any
 from urllib.parse import urlparse
-
 from .errors import ApiError
 from .models import Torrent
-
 MOVIE_CATEGORIES = [401, 405]
 PAGE_SIZE = 100
 DOWNLOAD_FACTORS = {2: 0.0, 5: 0.5, 6: 1.0, 7: 0.3}
 UPLOAD_FACTORS = {3: 2.0, 4: 2.0, 6: 2.0}
-
-
 def search_url(base_url: str) -> str:
     return f"https://api.{(urlparse(base_url).hostname or '').removeprefix('www.')}/api/v1/torrent/search"
-
-
 def request_body(title: str, imdb_id: str | None) -> dict[str, Any]:
     return {"keyword": imdb_id or title, "page_number": 0, "page_size": PAGE_SIZE, "categories": MOVIE_CATEGORIES, "visible": 1}
-
-
 def parse_results(payload: Any, base_url: str) -> list[Torrent]:
     if not isinstance(payload, dict):
         raise ApiError("某站点接口返回格式无效")

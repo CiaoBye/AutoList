@@ -1,13 +1,10 @@
 """统一同步：把 Transmission、MoviePilot、Emby 三方的最新情况对齐到片单影片。"""
-
 from __future__ import annotations
-
 import asyncio
 import json
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
 from ..clients import EmbyClient, MoviePilotClient, TransmissionClient
 from ..config import settings
 from ..database import connect
@@ -27,7 +24,6 @@ from .library import library_recheck_due, recheck_library_states, sync_watch_sta
 from .recognition import backfill_chinese_titles
 from .search import begin_search_task_slot, fetch_downloads_now, invalidate_downloads_snapshot, run_search
 from .sites import test_site_config
-
 SYNC_INTERVAL_SECONDS = 120.0
 KICK_MIN_GAP_SECONDS = 30.0
 SOURCE_TIMEOUT_SECONDS = 15.0
@@ -38,21 +34,14 @@ SITE_RETEST_PER_RUN = 3
 STALLED_RESEARCH_PER_RUN = 3
 STALLED_RESEARCH_COOLDOWN = timedelta(hours=24)
 WAITING_RESEARCH_PER_RUN = 2
-
 _inflight: asyncio.Task[dict[str, Any]] | None = None
 _last_started: float | None = None
 _last_result: dict[str, Any] | None = None
 _background: set[asyncio.Task[Any]] = set()
-
-
 def _source(configured: bool, ok: bool, message: str | None = None) -> dict[str, Any]:
     return {"configured": configured, "ok": ok, "checked_at": utc_now(), "message": message}
-
-
 def _failed(name: str, exc: Exception) -> dict[str, Any]:
     return _source(True, False, sanitize_sensitive_text(f"无法读取 {name}：{safe_error(exc)}", 200))
-
-
 async def _check_transmission() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if not TransmissionClient().base_url:
         return _source(False, False, "未配置 Transmission"), []
@@ -61,8 +50,6 @@ async def _check_transmission() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     except Exception as exc:
         reason = "读取超时" if isinstance(exc, TimeoutError) or not str(exc) else safe_error(exc)
         return _source(True, False, f"无法读取 Transmission 的下载列表：{reason}"), []
-
-
 async def _check_moviepilot() -> dict[str, Any]:
     if not settings.mp_base_url or not settings.mp_api_key:
         return _source(False, False, "未配置 MoviePilot")
@@ -71,8 +58,6 @@ async def _check_moviepilot() -> dict[str, Any]:
         return _source(True, True)
     except Exception as exc:
         return _failed("MoviePilot", exc)
-
-
 async def _check_emby() -> dict[str, Any]:
     if not settings.emby_base_url or not settings.emby_api_key:
         return _source(False, False, "未配置 Emby")
@@ -81,14 +66,10 @@ async def _check_emby() -> dict[str, Any]:
         return _source(True, True)
     except Exception as exc:
         return _failed("Emby", exc)
-
-
 def _known_hashes() -> set[str]:
     with connect() as conn:
         rows = conn.execute("SELECT submission_hash FROM download_history WHERE success=1 AND submission_hash IS NOT NULL").fetchall()
     return {h for r in rows if (h := str(r[0]).strip().casefold())}
-
-
 async def retest_failing_sites() -> int:
     if SEARCH.active_count():
         return 0
@@ -109,8 +90,6 @@ async def retest_failing_sites() -> int:
             recovered += 1
             event_logger().info("sync_site_recovered", extra={"site": str(row["name"]), "detail": f"站点【{row['name']}】重新检测正常"})
     return recovered
-
-
 async def remove_replaced_stalled(pending: list[dict[str, Any]], torrents: list[dict[str, Any]]) -> int:
     if not (replaced := await replaced_stalled_torrents(pending, torrents)):
         return 0
@@ -129,8 +108,6 @@ async def remove_replaced_stalled(pending: list[dict[str, Any]], torrents: list[
     if removed:
         invalidate_downloads_snapshot()
     return removed
-
-
 def _recently_researched(conn: Any) -> set[int]:
     cutoff = (datetime.now(timezone.utc) - STALLED_RESEARCH_COOLDOWN).isoformat()
     ids: set[int] = set()
@@ -140,8 +117,6 @@ def _recently_researched(conn: Any) -> set[int]:
         except (TypeError, ValueError):
             continue
     return ids
-
-
 def _start_film_search(item: dict[str, Any], trigger: str) -> bool | None:
     item_id = int(item["id"])
     try:
@@ -158,8 +133,6 @@ def _start_film_search(item: dict[str, Any], trigger: str) -> bool | None:
     prefix = "下载停滞且没有可用候选，已自动重新寻片：" if trigger == "stalled" else "等待资源的影片到了复查时间，已自动重新寻片："
     event_logger().info("sync_stalled_research" if trigger == "stalled" else "sync_waiting_research", extra={"detail": prefix + sanitize_sensitive_text(str(item.get("original_title") or ""), 80), "task_id": task_id})
     return True
-
-
 async def research_stalled(projected: list[dict[str, Any]], pending: list[dict[str, Any]]) -> int:
     if not (stalled := {f["id"] for f in projected if f["status"] == "downloading" and "download_stalled" in f["issues"]}):
         return 0
@@ -178,8 +151,6 @@ async def research_stalled(projected: list[dict[str, Any]], pending: list[dict[s
             break
         started += 1
     return started
-
-
 async def research_waiting(projected: list[dict[str, Any]], pending: list[dict[str, Any]]) -> int:
     now = datetime.now(timezone.utc).isoformat()
     missing = {f["id"] for f in projected if f["status"] == "missing"}
@@ -195,13 +166,9 @@ async def research_waiting(projected: list[dict[str, Any]], pending: list[dict[s
             break
         started += 1
     return started
-
-
 def _pending_films() -> list[dict[str, Any]]:
     with connect() as conn:
         return [i for i in film_queries.playlist_items(conn, None) if i.get("library_state") != "in_library"]
-
-
 async def _run() -> dict[str, Any]:
     started, sources = time.monotonic(), {}
     tx_res, sources["moviepilot"], sources["emby"] = await asyncio.gather(_check_transmission(), _check_moviepilot(), _check_emby(), return_exceptions=True)
@@ -209,14 +176,12 @@ async def _run() -> dict[str, Any]:
     for name, label in (("moviepilot", "MoviePilot"), ("emby", "Emby")):
         if isinstance(sources[name], BaseException):
             sources[name] = _failed(label, sources[name])  # type: ignore[arg-type]
-
     async def step(name: str, work: Any, default: Any = None) -> Any:
         try:
             return await work
         except Exception as exc:
             event_logger().warning("sync_step_failed", extra={"stage": name, "error": safe_error(exc)})
             return default
-
     if sources["moviepilot"]["ok"]:
         await step("organize_failures", organize_failures(force=True))
     if torrents and sources["moviepilot"]["ok"]:
@@ -258,8 +223,6 @@ async def _run() -> dict[str, Any]:
     if arrived:
         event_logger().info("sync_library_arrived", extra={"detail": f"同步：{arrived} 部影片已入馆", "total": arrived})
     return {"ran_at": utc_now(), "duration_ms": int((time.monotonic() - started) * 1000), "sources": sources, "downloading": len(downloading_ids), "arrived": arrived, "removed": removed}
-
-
 async def reconcile() -> dict[str, Any]:
     global _inflight, _last_started, _last_result
     loop = asyncio.get_running_loop()
@@ -268,35 +231,23 @@ async def reconcile() -> dict[str, Any]:
         _inflight = loop.create_task(_run())
     _last_result = await asyncio.shield(_inflight)
     return _last_result
-
-
 def running() -> bool:
     return _inflight is not None and not _inflight.done()
-
-
 async def wait() -> None:
     if _inflight is not None and not _inflight.done():
         await asyncio.wait({_inflight})
-
-
 def sync_due() -> bool:
     return _last_started is None or time.monotonic() - _last_started >= SYNC_INTERVAL_SECONDS
-
-
 def kick() -> None:
     if (_inflight is not None and not _inflight.done()) or (_last_started is not None and time.monotonic() - _last_started < KICK_MIN_GAP_SECONDS):
         return
-
     async def run() -> None:
         try:
             await reconcile()
         except Exception as exc:
             event_logger().warning("sync_kick_failed", extra={"error": safe_error(exc)})
-
     task = asyncio.get_running_loop().create_task(run())
     _background.add(task)
     task.add_done_callback(_background.discard)
-
-
 def status() -> dict[str, Any]:
     return {"running": running(), "last": _last_result, "interval_seconds": int(SYNC_INTERVAL_SECONDS)}

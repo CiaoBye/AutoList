@@ -1,14 +1,10 @@
 """Playlist automation, incremental sync, and background scheduler."""
-
 from __future__ import annotations
-
 import asyncio
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
 from fastapi import HTTPException
-
 from .. import state
 from ..clients import EmbyClient
 from ..config import settings
@@ -29,8 +25,6 @@ from .recognition import persist_tmdb_item, recognize_item
 from .search import begin_search_task_slot, run_search, searchable_playlist_items
 from .sites import refresh_stale_site_account_stats
 from .sync import reconcile, sync_due
-
-
 def _trigger_post_recognition_library_scan(playlist_id: int) -> None:
     if not settings.emby_base_url or not settings.emby_api_key or LIBRARY.capacity_error() is not None:
         return
@@ -52,12 +46,8 @@ def _trigger_post_recognition_library_scan(playlist_id: int) -> None:
             LIBRARY.start(lib_task_id, run_library_scan(lib_task_id))
     except Exception as exc:
         event_logger().warning("library_scan_auto_trigger_failed", extra={"error": safe_error(exc)})
-
-
 def update_recognition_task(task_id: int, **values: Any) -> None:
     update_task_row("recognition_tasks", {"status", "completed", "matched", "corrected", "error_message"}, task_id, "无效的识别任务字段", **values)
-
-
 async def run_recognition(task_id: int) -> None:
     playlist_id: int | None = None
     try:
@@ -112,21 +102,15 @@ async def run_recognition(task_id: int) -> None:
         raise
     except Exception as exc:
         update_recognition_task(task_id, status="failed", error_message=safe_error(exc))
-
-
 def update_automation_run(run_id: int, **values: Any) -> None:
     allowed = {"status", "stage", "total", "completed", "recognized", "searched", "recommended", "message"}
     update_task_row("automation_runs", allowed, run_id, "无效的自动化任务字段", **values)
-
-
 def add_notification(title: str, message: str, level: str = "info") -> None:
     with connect() as conn:
         conn.execute(
             "INSERT INTO notifications(level,title,message,created_at) VALUES(?,?,?,?)",
             (level, title[:120], sanitize_sensitive_text(message, 500), utc_now()),
         )
-
-
 async def run_playlist_automation(run_id: int) -> None:
     try:
         with connect() as conn:
@@ -220,27 +204,19 @@ async def run_playlist_automation(run_id: int) -> None:
         reason = safe_error(exc)
         update_automation_run(run_id, status="failed", message=reason)
         add_notification("新增影片处理失败", reason, "error")
-
-
 _playlist_sync_locks: dict[int, asyncio.Lock] = {}
-
-
 def playlist_sync_lock(playlist_id: int) -> asyncio.Lock:
     try:
         key = int(playlist_id)
     except (TypeError, ValueError) as exc:
         raise ValueError("片单 ID 无效") from exc
     return _playlist_sync_locks.setdefault(key, asyncio.Lock())
-
-
 async def sync_playlist_incremental(playlist_id: int, trigger: str = "manual") -> dict[str, Any]:
     lock = playlist_sync_lock(playlist_id)
     if lock.locked():
         raise HTTPException(409, "该片单已有同步任务运行，请等待完成")
     async with lock:
         return await _sync_playlist_incremental(playlist_id, trigger)
-
-
 async def _sync_playlist_incremental(playlist_id: int, trigger: str = "manual") -> dict[str, Any]:
     with connect() as conn:
         playlist = conn.execute("SELECT * FROM playlists WHERE id=?", (playlist_id,)).fetchone()
@@ -302,31 +278,21 @@ async def _sync_playlist_incremental(playlist_id: int, trigger: str = "manual") 
         add_notification("片单同步失败", f"{playlist['name']}：{reason}", "error")
         event_logger().error("playlist_sync_failed", extra={"detail": f"片单【{playlist['name']}】同步失败：{reason}", "trigger": trigger, "error": reason})
         raise
-
-
 def _automation_capacity_full() -> bool:
     return AUTOMATION.capacity_error() is not None
-
-
 def _claim_automation_run(run_id: int) -> bool:
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         return conn.execute("UPDATE automation_runs SET status='running',stage='queued',updated_at=? WHERE id=? AND status='queued'", (utc_now(), run_id)).rowcount == 1
-
-
 def _active_automation_run(playlist_id: int) -> Any:
     with connect() as conn:
         return conn.execute(
             "SELECT id,status FROM automation_runs WHERE playlist_id=? AND status IN ('queued','running') ORDER BY id DESC LIMIT 1",
             (playlist_id,),
         ).fetchone()
-
-
 def _existing_run_reply(active: Any) -> dict[str, Any]:
     status = str(active["status"])
     return {"id": int(active["id"]), "status": status, "message": "新增影片处理任务已排队" if status == "queued" else "新增影片处理任务正在运行"}
-
-
 async def start_playlist_automation(playlist_id: int, trigger: str = "manual") -> dict[str, Any]:
     try:
         with connect() as conn:
@@ -356,8 +322,6 @@ async def start_playlist_automation(playlist_id: int, trigger: str = "manual") -
     if _claim_automation_run(run_id):
         AUTOMATION.start(run_id, run_playlist_automation(run_id))
     return {"id": run_id, "status": "running", "message": "已开始识别并搜索未入库影片；不会自动下载"}
-
-
 async def consume_queued_automation_runs() -> int:
     started = 0
     with connect() as conn:
@@ -373,17 +337,11 @@ async def consume_queued_automation_runs() -> int:
         AUTOMATION.start(run_id, run_playlist_automation(run_id))
         started += 1
     return started
-
-
 SCHEDULER_HEARTBEAT_INTERVAL_SECONDS = 30.0
-
-
 async def _scheduler_heartbeat_loop() -> None:
     while True:
         state.mark_scheduler_heartbeat(utc_now())
         await asyncio.sleep(SCHEDULER_HEARTBEAT_INTERVAL_SECONDS)
-
-
 async def sync_scheduler() -> None:
     state.mark_scheduler_started(utc_now())
     heartbeat_task = asyncio.create_task(_scheduler_heartbeat_loop())

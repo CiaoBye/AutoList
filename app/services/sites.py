@@ -1,16 +1,12 @@
 """Site adapter selection and connection helpers."""
-
 from __future__ import annotations
-
 import asyncio
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
-
 import httpx
-
 from .. import state
 from ..clients import MTeamClient, NexusPHPClient, RSSClient, TorznabClient
 from ..config import APP_VERSION, settings
@@ -22,13 +18,10 @@ from ..security import safe_error, sanitize_sensitive_text
 from ..util import to_int, utc_now
 from .cookiecloud import cookiecloud_configured, pull_cookiecloud, with_cookie_refresh
 from .site_pause import resume_after_check
-
 SITE_STATS_SUCCESS_TTL = timedelta(hours=6)
 SITE_STATS_FAILURE_TTL = timedelta(hours=1)
 SLOW_SITE_THRESHOLD_MS = 3000
 _retest_tasks: set[asyncio.Task[Any]] = set()
-
-
 def friendly_site_error(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
@@ -44,8 +37,6 @@ def friendly_site_error(exc: Exception) -> str:
     if isinstance(exc, httpx.NetworkError):
         return "无法连接站点，请检查地址、代理与网络"
     return safe_error(exc)
-
-
 def resolve_site_adapter(base_url: str, rss_url: str = "", cookie: str = "", from_moviepilot: bool = False) -> str:
     low = base_url.lower()
     if "m-team" in low or "mteam" in low:
@@ -55,8 +46,6 @@ def resolve_site_adapter(base_url: str, rss_url: str = "", cookie: str = "", fro
     if from_moviepilot or cookie.strip() or not rss_url.strip():
         return "nexusphp"
     return "rss"
-
-
 async def test_site_config(site: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     try:
@@ -90,8 +79,6 @@ async def test_site_config(site: dict[str, Any]) -> dict[str, Any]:
         if status in {"ok", "slow"} and site.get("id"):
             resume_after_check(conn, to_int(site["id"]), str(site["name"]))
     return {"id": site["id"], "name": site["name"], "ok": status in {"ok", "slow"}, "status": status, "duration_ms": duration_ms, "message": message}
-
-
 def apply_cookie_groups(groups: dict[str, str], site_id: int | None = None, origin: str = "manual") -> dict[str, Any]:
     updated_ids, updated, unchanged, missing = [], [], [], []
     with connect() as conn:
@@ -120,8 +107,6 @@ def apply_cookie_groups(groups: dict[str, str], site_id: int | None = None, orig
         state.last_cookie_sync.update({"at": utc_now(), "origin": origin, "updated": updated, "unchanged": len(unchanged), "missing": missing})
     schedule_site_retests(updated_ids)
     return {"updated": updated, "unchanged": unchanged, "missing": missing}
-
-
 def schedule_site_retests(site_ids: list[int]) -> None:
     if not site_ids:
         return
@@ -129,19 +114,15 @@ def schedule_site_retests(site_ids: list[int]) -> None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-
     async def run() -> None:
         for site_id in site_ids:
             with connect() as conn:
                 row = conn.execute("SELECT * FROM pt_sites WHERE id=?", (site_id,)).fetchone()
             if row and row["enabled"]:
                 await test_site_config(dict(row))
-
     task = loop.create_task(run())
     _retest_tasks.add(task)
     task.add_done_callback(_retest_tasks.discard)
-
-
 def _stats_refresh_due(site: dict[str, Any], now: datetime) -> bool:
     checked = str(site.get("account_stats_checked_at") or "")
     if not checked:
@@ -152,8 +133,6 @@ def _stats_refresh_due(site: dict[str, Any], now: datetime) -> bool:
     except ValueError:
         return True
     return now - checked_at >= (SITE_STATS_FAILURE_TTL if site.get("account_stats_error") else SITE_STATS_SUCCESS_TTL)
-
-
 async def refresh_site_account_stats(site: dict[str, Any]) -> dict[str, Any]:
     checked_at = utc_now()
     try:
@@ -180,15 +159,11 @@ async def refresh_site_account_stats(site: dict[str, Any]) -> dict[str, Any]:
                 (stats.get("uploaded"), stats.get("downloaded"), stats.get("ratio"), stats.get("bonus"), stats.get("seeding"), checked_at, site["id"]),
             )
     return {"id": int(site["id"]), "ok": not error, "error": error, **stats}
-
-
 async def refresh_stale_site_account_stats(limit: int = 2) -> list[dict[str, Any]]:
     with connect() as conn:
         sites = [dict(r) for r in conn.execute("SELECT * FROM pt_sites WHERE enabled=1 ORDER BY account_stats_checked_at IS NOT NULL,account_stats_checked_at,id").fetchall()]
     now = datetime.now(timezone.utc)
     return [await refresh_site_account_stats(s) for s in [s for s in sites if _stats_refresh_due(s, now)][:max(1, min(limit, 4))]]
-
-
 async def fetch_moviepilot_sites() -> list[dict[str, Any]]:
     if not settings.mp_base_url or not settings.mp_api_key:
         return []
@@ -197,8 +172,6 @@ async def fetch_moviepilot_sites() -> list[dict[str, Any]]:
         response.raise_for_status()
         data = response.json()
         return data["data"] if isinstance(data, dict) and isinstance(data.get("data"), list) else []
-
-
 async def sync_sites_from_moviepilot() -> dict[str, Any]:
     raw_sites = await fetch_moviepilot_sites()
     if not raw_sites:

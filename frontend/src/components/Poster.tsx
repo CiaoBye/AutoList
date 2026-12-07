@@ -2,10 +2,8 @@ import { useState } from "preact/hooks";
 import { posterTone, rankDigits } from "../format";
 import { ISSUE_LABELS, STATUS_BAR_COLOR, STATUS_LABELS, UPGRADE_ISSUES } from "../status";
 import type { FilmIssue, FilmStatus } from "../types";
-
 const QUIET_STATUSES: FilmStatus[] = ["in_library", "missing", "unchecked"];
 const MUTED_STATUSES: FilmStatus[] = ["missing", "unchecked", "unrecognized"];
-
 export function Poster({ id, title, rank, url, status, issues = [] }: { id: number; title: string; rank?: number | null; url: string | null; status?: FilmStatus; issues?: FilmIssue[] }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -20,7 +18,6 @@ export function Poster({ id, title, rank, url, status, issues = [] }: { id: numb
     </span>
   );
 }
-
 function PosterState({ status, issues: allIssues }: { status: FilmStatus; issues: FilmIssue[] }) {
   const issues = allIssues.filter((i) => !UPGRADE_ISSUES.includes(i));
   if (allIssues.includes("upgrade_ready")) return <span class="poster-state poster-state-upgrade" aria-hidden="true">{ISSUE_LABELS.upgrade_ready}</span>;

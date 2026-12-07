@@ -1,7 +1,5 @@
 """Search task orchestration, attempts, and follow-up task creation."""
-
 from __future__ import annotations
-
 import asyncio
 import json
 import re
@@ -13,10 +11,8 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
 import httpx
 from fastapi import HTTPException
-
 from ..candidate_policy import normalized_policy
 from ..clients import EmbyClient, MTeamClient, NexusPHPClient, RSSClient, TorznabClient, retire_search_clients
 from ..config import settings
@@ -44,7 +40,6 @@ from .transmission_snapshot import (  # noqa: F401
     fetch_downloads_now,
     invalidate_downloads_snapshot,
 )
-
 WAIT_BACKOFF_DAYS = (3, 7, 14, 30, 60, 90)
 SEARCH_FILM_CONCURRENCY = 3
 SEARCH_SITE_CONCURRENCY = 1
@@ -70,8 +65,6 @@ SEARCH_ERROR_MESSAGES = {
     "error": "站点搜索失败，请查看日志后重试",
 }
 _site_request_slots: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Semaphore]] = {}
-
-
 async def searchable_playlist_items(playlist_id: int, limit: int | None = None) -> dict[str, Any]:
     with connect() as conn:
         playlist = conn.execute("SELECT id,name FROM playlists WHERE id=?", (playlist_id,)).fetchone()
@@ -120,8 +113,6 @@ async def searchable_playlist_items(playlist_id: int, limit: int | None = None) 
     queue = [i for i in rows if to_int(i["id"]) not in downloading_ids and not (i["next_search_at"] and str(i["next_search_at"]) > now_iso)]
     safe_limit = min(max(1, to_int(limit)), MAX_SEARCH_ITEMS) if limit is not None else MAX_SEARCH_ITEMS
     return {**base, "downloading_count": len(downloading), "download_state": tx_state, "pending_count": len(queue), "items": rows_to_dicts(queue[:safe_limit])}
-
-
 def record_search_outcome(task_id: int, item_id: int, kept: int, had_site_failures: bool) -> None:
     with connect() as conn:
         row = conn.execute("SELECT wait_streak, wait_task_id FROM playlist_items WHERE id=?", (item_id,)).fetchone()
@@ -135,8 +126,6 @@ def record_search_outcome(task_id: int, item_id: int, kept: int, had_site_failur
         streak = to_int(row["wait_streak"]) + 1
         due = (datetime.now(timezone.utc) + timedelta(days=WAIT_BACKOFF_DAYS[min(streak, len(WAIT_BACKOFF_DAYS)) - 1])).isoformat()
         conn.execute("UPDATE playlist_items SET wait_streak=?, next_search_at=?, wait_task_id=? WHERE id=?", (streak, due, task_id, item_id))
-
-
 def build_search_queries(item: sqlite3.Row, media: dict[str, Any]) -> list[tuple[str, str | None, str]]:
     keys = item.keys() if hasattr(item, "keys") else ()
     imdb_id = str(media.get("imdb_id") or (item["tmdb_imdb_id"] if "tmdb_imdb_id" in keys else None) or (item["imdb_id"] if "imdb_id" in keys else None) or "").strip() or None
@@ -152,27 +141,19 @@ def build_search_queries(item: sqlite3.Row, media: dict[str, Any]) -> list[tuple
         kw = title if year and re.search(rf"(?:^|\D){re.escape(year)}(?:\D|$)", title) else f"{title} {year}".strip()
         queries.append((kw, None, kw))
     return queries[:4]
-
-
 def update_task(task_id: int, **values: Any) -> None:
     update_task_row("search_tasks", {"status", "completed", "matched", "error_message", "done_item_ids_json"}, task_id, "无效的搜索任务字段", **values)
-
-
 def task_log(task_id: int, level: str, stage: str, message: str) -> None:
     with connect() as conn:
         conn.execute(
             "INSERT INTO search_task_logs(task_id,level,stage,message,created_at) VALUES(?,?,?,?,?)",
             (task_id, level, stage, sanitize_sensitive_text(message, 1000), utc_now()),
         )
-
-
 def begin_search_task_slot(conn: sqlite3.Connection) -> None:
     conn.execute("BEGIN IMMEDIATE")
     active = to_int(conn.execute("SELECT COUNT(*) FROM search_tasks WHERE status IN ('queued','running')").fetchone()[0])
     if (err := SEARCH.capacity_error(active)) is not None:
         raise HTTPException(429, err)
-
-
 def _site_request_slot(site_id: int) -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
     entry = _site_request_slots.get(site_id)
@@ -180,8 +161,6 @@ def _site_request_slot(site_id: int) -> asyncio.Semaphore:
         entry = (loop, asyncio.Semaphore(SEARCH_SITE_CONCURRENCY))
         _site_request_slots[site_id] = entry
     return entry[1]
-
-
 def classify_search_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, SearchCaptcha):
         return SITE_CAPTCHA, str(exc)
@@ -205,29 +184,19 @@ def classify_search_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, (ValueError, TypeError, json.JSONDecodeError)) or re.search(r"(?:parse|xml|json)", tech):
         return "parse_error", SEARCH_ERROR_MESSAGES["parse_error"]
     return "error", SEARCH_ERROR_MESSAGES["error"]
-
-
 def _set_site_status(site_id: Any, status: str, message: str) -> None:
     with connect() as conn:
         conn.execute("UPDATE pt_sites SET last_status=?,last_message=?,last_tested_at=? WHERE id=?", (status, message, utc_now(), site_id))
-
-
 def mark_site_captcha(site: dict[str, Any], reason: str) -> None:
     _set_site_status(site["id"], "error", reason)
-
-
 def mark_site_recovered(site: dict[str, Any]) -> None:
     _set_site_status(site["id"], "ok", "搜索恢复正常")
-
-
 def clear_skipped_attempts(task_id: int, item_id: int, site_id: int) -> None:
     with connect() as conn:
         conn.execute(
             "DELETE FROM search_attempts WHERE task_id=? AND playlist_item_id=? AND site_id=? AND status='failed' AND error_code=?",
             (task_id, item_id, site_id, SITE_CAPTCHA),
         )
-
-
 def record_search_attempt(
     task_id: int, item_id: int, site: dict[str, Any], attempt_no: int, status: str, result_count: int, duration_ms: int,
     error_code: str | None = None, error_message: str | None = None, query_count: int = 1,
@@ -242,16 +211,10 @@ def record_search_attempt(
         )
         if status == "failed" and error_code != LOCAL_BUSY and query_count > 0 and to_int(site.get("id")):
             maybe_auto_pause(conn, to_int(site["id"]), str(site["name"]))
-
-
 def _is_pool_timeout(exc: Exception) -> bool:
     return isinstance(exc, httpx.PoolTimeout)
-
-
 def _is_transient(exc: Exception) -> bool:
     return isinstance(exc, httpx.HTTPStatusError) and (exc.response.status_code >= 500 or exc.response.status_code == 429)
-
-
 async def _search_with_retry(site: dict[str, Any], client: Any, title: str, imdb_id: str | None) -> list[dict[str, Any]]:
     for delay in (*TRANSIENT_RETRY_DELAYS, None):
         try:
@@ -267,15 +230,11 @@ async def _search_with_retry(site: dict[str, Any], client: Any, title: str, imdb
             await asyncio.sleep(delay)
             await wait_for_site_rate_limit(site)
     raise RuntimeError("unreachable")
-
-
 @asynccontextmanager
 async def _search_slot(site_slot: asyncio.Semaphore, shared_slot: asyncio.Semaphore) -> AsyncIterator[None]:
     async with site_slot:
         async with shared_slot:
             yield
-
-
 async def search_one_site(
     task_id: int, item: sqlite3.Row, site: dict[str, Any], clients: dict[str, Any],
     semaphore: asyncio.Semaphore | AbstractAsyncContextManager[Any],
@@ -323,20 +282,14 @@ async def search_one_site(
             code, reason = classify_search_error(exc)
             record_search_attempt(task_id, to_int(item["id"]), site, 1, "failed", 0, max(0, to_int(req_sec * 1000)), code, safe_error(exc), query_count=max(1, q_count))
             return site, [], reason, max(1, q_count), code
-
-
 def resolution_height(value: Any) -> int | None:
     match = re.match(r"^(\d{3,4})p$", str(value or ""), re.I)
     return int(match.group(1)) if match else None
-
-
 def apply_upgrade_floor(analysis: dict[str, Any], above: int | None) -> dict[str, Any]:
     if above is None or ((h := resolution_height(analysis.get("resolution"))) is not None and h > above):
         return analysis
     reason = f"不高于现有的 {above}p"
     return {**analysis, "eligible": False, "manual": True, "recommendation": "excluded", "reason": reason, "exclusion_reason": reason}
-
-
 def _snapshot_ids(raw_value: Any, label: str) -> list[int] | None:
     if raw_value is None:
         return None
@@ -347,8 +300,6 @@ def _snapshot_ids(raw_value: Any, label: str) -> list[int] | None:
     if not isinstance(values, list) or any(isinstance(v, bool) or not str(v).isdigit() for v in values):
         raise RuntimeError(f"任务保存的{label}快照无效")
     return list(dict.fromkeys(to_int(v) for v in values))
-
-
 async def run_search(task_id: int) -> None:
     prune_raw_candidates()
     emby, config = EmbyClient(), config_values()
@@ -410,7 +361,6 @@ async def run_search(task_id: int) -> None:
     done_item_ids: list[int] = []
     kept_by_film: dict[int, int] = {}
     captcha_waiting: dict[int, list[tuple[dict[str, Any], list[tuple[str, str | None, str]]]]] = {}
-
     async def prepare_film(item: sqlite3.Row) -> dict[str, Any] | None:
         label = f"#{item['rank_no']} {item['original_title']}"
         task_log(task_id, "info", "recognize", f"开始识别 {label}")
@@ -444,7 +394,6 @@ async def run_search(task_id: int) -> None:
         queries = build_search_queries(item, media)
         task_log(task_id, "info", "search", "检索词：" + " → ".join(q[2] for q in queries))
         return {"item": item, "media": media, "tmdb_id": tmdb_id, "state": lib_state, "label": label, "queries": queries, "pairs": [], "site_failures": 0}
-
     async def search_sites(film: dict[str, Any], film_sites: list[dict[str, Any]], queries: list[tuple[str, str | None, str]]) -> None:
         item, media, label = film["item"], film["media"], film["label"]
         is_target = lambda t: candidate_identity(item, media, str(first_value(t, ("title", "torrent_name", "name"), "")), first_value(t, ("imdbid", "imdb_id")))[0]
@@ -483,7 +432,6 @@ async def run_search(task_id: int) -> None:
                 continue
             film["pairs"].extend((media, t) for t in torrents)
             task_log(task_id, "info", "search", f"{site['name']} 返回 {len(torrents)} 个资源（{q_count} 个检索词）")
-
     def save_candidates(film: dict[str, Any]) -> int:
         item, label, lib_state, tmdb_id, site_failures = film["item"], film["label"], film["state"], film["tmdb_id"], film["site_failures"]
         with connect() as conn:
@@ -498,7 +446,6 @@ async def run_search(task_id: int) -> None:
                 conn.executemany("DELETE FROM candidates WHERE id=?", [(cid,) for cid in stale])
         for cid in stale:
             forget_raw_candidate(cid)
-
         def eval_torrent(source_media: dict[str, Any] | None, torrent: dict[str, Any], index: int = 0) -> tuple[str, dict[str, Any]]:
             title = str(first_value(torrent, ("title", "torrent_name", "name"), "未知资源"))
             an = analyze_candidate(title, index, config, torrent, policy)
@@ -506,7 +453,6 @@ async def run_search(task_id: int) -> None:
             if not ok:
                 an = {**an, "eligible": False, "manual": True, "recommendation": "excluded", "reason": reason, "exclusion_reason": reason}
             return title, apply_upgrade_floor(an, upgrade_above)
-
         scored = [(pair, analyze_candidate(str(first_value(pair[1], ("title", "torrent_name", "name"), "")), 0, config, pair[1], policy)["ranking"]) for pair in film["pairs"]]
         pairs = [pair for pair, _ in sorted(scored, key=lambda x: x[1])]
         limit, eligible_keys, excluded_keys, selected_pairs, selected_keys, exclusion_counts, releases = to_int(policy["candidate_limit"]), [], [], [], set(), Counter(), ReleaseClusters()
@@ -561,18 +507,15 @@ async def run_search(task_id: int) -> None:
         if upgrade_above is None:
             record_search_outcome(task_id, to_int(item["id"]), kept, bool(site_failures))
         return kept
-
     def _update_kept(film: dict[str, Any]) -> None:
         nonlocal matched
         iid = to_int(film["item"]["id"])
         prev = kept_by_film.get(iid, 0)
         kept_by_film[iid] = save_candidates(film)
         matched += kept_by_film[iid] - prev
-
     def finish(item: sqlite3.Row) -> None:
         done_item_ids.append(to_int(item["id"]))
         update_task(task_id, completed=len(done_item_ids), matched=matched, done_item_ids_json=json_value(done_item_ids))
-
     async def process(item: sqlite3.Row) -> dict[str, Any] | None:
         film: dict[str, Any] | None = None
         async with film_slots:
@@ -590,7 +533,6 @@ async def run_search(task_id: int) -> None:
             return film
         finish(item)
         return None
-
     async def supplement(film: dict[str, Any]) -> None:
         async with film_slots:
             try:
@@ -602,7 +544,6 @@ async def run_search(task_id: int) -> None:
                 warnings.append(f"{film['label']}：{reason}")
                 task_log(task_id, "error", "movie", f"{film['label']} 补缺失败：{reason}")
         finish(film["item"])
-
     async def resume_captcha_site(site_id: int, waiting: list[tuple[dict[str, Any], list[tuple[str, str | None, str]]]]) -> None:
         site = next(s for s in sites if to_int(s["id"]) == site_id)
         minutes, deadline = CAPTCHA_WAIT_SECONDS // 60, time.monotonic() + CAPTCHA_WAIT_SECONDS
@@ -633,7 +574,6 @@ async def run_search(task_id: int) -> None:
             await search_sites(film, [site], queries)
             _update_kept(film)
         update_task(task_id, matched=matched)
-
     try:
         if pending := [f for f in await asyncio.gather(*(process(i) for i in items)) if f is not None]:
             task_log(task_id, "info", "search", f"其他站点搜完，{len(pending)} 部影片补搜仅补缺站点")
@@ -651,8 +591,6 @@ async def run_search(task_id: int) -> None:
         reason = safe_error(exc)
         update_task(task_id, status="failed", error_message=reason)
         task_log(task_id, "error", "task", f"任务异常停止：{reason}")
-
-
 def create_followup_search_task(task_id: int, failed_only: bool) -> tuple[int, int]:
     with connect() as conn:
         source = conn.execute("SELECT * FROM search_tasks WHERE id=?", (task_id,)).fetchone()

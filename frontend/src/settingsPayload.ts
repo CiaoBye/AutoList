@@ -4,7 +4,6 @@ export const TEXT_FIELDS = ["mp_base_url", "emby_base_url", "tmdb_language", "ai
 export const BOOLEAN_FIELDS = ["tmdb_proxy_enabled", "pt_proxy_enabled", "dashboard_random_posters", "upgrade_enabled", "search_slow_as_supplement"] as const;
 export const CLEARABLE_FIELDS = ["mp_api_key", "emby_api_key", "tmdb_api_key", "fanart_api_key", "mdblist_api_key", "cookiecloud_url", "cookiecloud_key", "cookiecloud_password", "outbound_proxy_url", "ai_api_key", "tr_username", "tr_password"] as const;
 export type SettingsForm = Record<string, string | boolean | number | null | undefined>;
-
 export function buildSettingsPayload(form: SettingsForm, fields: readonly string[], cleared: readonly string[] = []): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   const text = (n: string) => String(form[n] ?? "").trim();

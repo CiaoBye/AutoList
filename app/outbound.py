@@ -1,7 +1,5 @@
-"""出站请求安全：目标地址校验、DNS 固定、逐跳重定向检查、跨域剥离凭据、响应大小上限，以及展示用链接脱敏。"""
-
+"""出站请求安全：目标地址校验、DNS 固定、逐跳重定向检查、跨域剥离凭据、响应大小上限及链接脱敏。"""
 from __future__ import annotations
-
 import asyncio
 import inspect
 import ipaddress
@@ -11,52 +9,28 @@ import socket
 import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
-
 from fastapi import HTTPException
-
 from .util import to_int
-
 SENSITIVE_URL_QUERY_KEY = re.compile(
     r"^(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|token|passkey|password|passwd|secret|cookie|authorization|key)$", re.I,
 )
 OUTBOUND_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
-MAX_OUTBOUND_REDIRECTS = 4
-MAX_OUTBOUND_RESPONSE_BYTES = 16 * 1024 * 1024
-DNS_CACHE_TTL_SECONDS = 60
+MAX_OUTBOUND_REDIRECTS, MAX_OUTBOUND_RESPONSE_BYTES, DNS_CACHE_TTL_SECONDS = 4, 16 * 1024 * 1024, 60
 _dns_address_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
 _SENSITIVE_HEADERS = {"authorization", "cookie", "proxy-authorization", "set-cookie", "x-api-key", "api-key", "x-auth-token"}
 _BODY_HEADERS = {"content-length", "content-type", "transfer-encoding"}
-
-
 def is_private_or_reserved_address(address: Any) -> bool:
     if address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified:
         return True
-    if address.version == 4 and 0xC6120000 <= to_int(address) < 0xC6140000:  # 198.18.0.0/15 fake-ip
+    if address.version == 4 and 0xC6120000 <= to_int(address) < 0xC6140000:
         return False
     return bool(address.is_private or address.is_reserved)
-
-
-def _cached_dns_addresses(hostname: str, port: int | None) -> tuple[str, ...] | None:
-    entry = _dns_address_cache.get(f"{hostname}:{port or ''}")
-    return entry[1] if entry is not None and time.monotonic() - entry[0] < DNS_CACHE_TTL_SECONDS else None
-
-
-def _remember_dns_addresses(hostname: str, port: int | None, addresses: tuple[str, ...]) -> None:
-    if len(_dns_address_cache) > 256:
-        _dns_address_cache.clear()
-    _dns_address_cache[f"{hostname}:{port or ''}"] = (time.monotonic(), addresses)
-
-
 def configured_private_hosts() -> set[str]:
     return {h.strip().lower().strip(".") for h in os.getenv("AUTOLIST_ALLOW_PRIVATE_HOSTS", "").split(",") if h.strip()}
-
-
 def host_is_allowlisted(hostname: str, allowlist: set[str] | None = None) -> bool:
     norm = hostname.strip().lower().rstrip(".")
     allowed = configured_private_hosts() if allowlist is None else allowlist
     return any(norm == h or norm.endswith(f".{h}") for h in allowed)
-
-
 def _resolve_outbound_addresses(hostname: str, port: int | None = None) -> list[Any]:
     try:
         addresses = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
@@ -65,8 +39,10 @@ def _resolve_outbound_addresses(hostname: str, port: int | None = None) -> list[
     if not addresses:
         raise ValueError("目标域名无法解析")
     return [ipaddress.ip_address(a[4][0]) for a in addresses]
-
-
+def _default_allow_private(allow_private: bool | None) -> bool:
+    return (not bool(os.getenv("AUTOLIST_ACCESS_TOKEN", "").strip())) if allow_private is None else allow_private
+def _has_sensitive_query(value: str) -> bool:
+    return any(SENSITIVE_URL_QUERY_KEY.fullmatch(k.strip()) for k, _ in parse_qsl(urlparse(value).query, keep_blank_values=True))
 def validate_outbound_url(
     value: str, *, label: str = "出站地址", allow_private: bool | None = None,
     allowed_private_hosts: set[str] | None = None, reject_sensitive_query: bool = False,
@@ -85,9 +61,7 @@ def validate_outbound_url(
         raise ValueError(f"{label}不能包含用户名或密码")
     if reject_sensitive_query and any(SENSITIVE_URL_QUERY_KEY.fullmatch(k.strip()) for k, _ in parse_qsl(parsed.query, keep_blank_values=True)):
         raise ValueError(f"{label}不能在查询参数中包含密钥或密码")
-    if allow_private is None:
-        allow_private = not bool(os.getenv("AUTOLIST_ACCESS_TOKEN", "").strip())
-    if not allow_private and not host_is_allowlisted(hostname, allowed_private_hosts):
+    if not _default_allow_private(allow_private) and not host_is_allowlisted(hostname, allowed_private_hosts):
         try:
             addr = ipaddress.ip_address(hostname)
         except ValueError:
@@ -97,8 +71,6 @@ def validate_outbound_url(
             if is_private_or_reserved_address(addr):
                 raise ValueError(f"{label}不能使用内网或保留地址")
     return normalized
-
-
 def validated_base_url(value: str, label: str, required: bool, allow_private: bool | None = None) -> str:
     normalized = str(value or "").strip().rstrip("/")
     if not normalized:
@@ -110,8 +82,6 @@ def validated_base_url(value: str, label: str, required: bool, allow_private: bo
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return normalized
-
-
 async def validate_outbound_url_async(
     value: str, *, label: str = "出站地址", allow_private: bool | None = None,
     allowed_private_hosts: set[str] | None = None, reject_sensitive_query: bool = False,
@@ -120,17 +90,9 @@ async def validate_outbound_url_async(
         validate_outbound_url, value, label=label, allow_private=allow_private,
         allowed_private_hosts=allowed_private_hosts, reject_sensitive_query=reject_sensitive_query,
     )
-
-
 def _same_origin(left: str, right: str) -> bool:
     a, b = urlparse(left), urlparse(right)
     return a.scheme == b.scheme and a.hostname == b.hostname and (a.port or (443 if a.scheme == "https" else 80)) == (b.port or (443 if b.scheme == "https" else 80))
-
-
-def _has_sensitive_query(value: str) -> bool:
-    return any(SENSITIVE_URL_QUERY_KEY.fullmatch(k.strip()) for k, _ in parse_qsl(urlparse(value).query, keep_blank_values=True))
-
-
 def _append_request_params(value: str, params: Any, *, include_sensitive: bool) -> str:
     if not params:
         return value
@@ -139,34 +101,21 @@ def _append_request_params(value: str, params: Any, *, include_sensitive: bool) 
     keys = {k for k, _ in existing}
     for k, v in (params.items() if hasattr(params, "items") else params):
         ks = str(k)
-        if ks in keys or (not include_sensitive and SENSITIVE_URL_QUERY_KEY.fullmatch(ks.strip())):
-            continue
-        existing.append((ks, str(v)))
-        keys.add(ks)
+        if ks not in keys and (include_sensitive or not SENSITIVE_URL_QUERY_KEY.fullmatch(ks.strip())):
+            existing.append((ks, str(v)))
+            keys.add(ks)
     return urlunparse(parsed._replace(query=urlencode(existing, doseq=True)))
-
-
 def _strip_sensitive_headers(headers: Any) -> dict[str, str]:
-    if not headers:
-        return {}
     return {
-        str(k): str(v) for k, v in dict(headers).items()
+        str(k): str(v) for k, v in dict(headers or {}).items()
         if str(k).lower() not in _SENSITIVE_HEADERS and not any(m in str(k).lower() for m in ("token", "secret", "passkey"))
     }
-
-
 def _strip_body_headers(headers: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in dict(headers or {}).items() if str(k).lower() not in _BODY_HEADERS}
-
-
 async def _close_response(response: Any) -> None:
     close = getattr(response, "aclose", None)
-    if callable(close):
-        res = close()
-        if inspect.isawaitable(res):
-            await res
-
-
+    if callable(close) and inspect.isawaitable(res := close()):
+        await res
 async def _read_response_limited(response: Any, *, limit: int, label: str) -> None:
     cl = (getattr(response, "headers", {}) or {}).get("content-length")
     try:
@@ -176,13 +125,11 @@ async def _read_response_limited(response: Any, *, limit: int, label: str) -> No
     if declared is not None and declared > limit:
         await _close_response(response)
         raise RuntimeError(f"{label}响应过大，已超过 {limit} 字节上限")
-    aiter_bytes = getattr(response, "aiter_bytes", None)
-    if callable(aiter_bytes):
+    if callable(aiter_bytes := getattr(response, "aiter_bytes", None)):
         it = aiter_bytes()
         if inspect.isawaitable(it):
             it = await it
-        is_mock = type(it).__module__ == "unittest.mock" and type(it).__name__ in {"AsyncMock", "MagicMock", "Mock"}
-        if hasattr(it, "__aiter__") and not is_mock:
+        if hasattr(it, "__aiter__") and not (type(it).__module__ == "unittest.mock" and type(it).__name__ in {"AsyncMock", "MagicMock", "Mock"}):
             chunks, total = [], 0
             async for chunk in it:
                 b = bytes(chunk)
@@ -199,31 +146,25 @@ async def _read_response_limited(response: Any, *, limit: int, label: str) -> No
     body = getattr(response, "content", b"")
     if inspect.isawaitable(body):
         body = await body
-    body = body if isinstance(body, (bytes, bytearray)) else bytes(body or b"")
-    if len(body) > limit:
+    if len(body if isinstance(body, (bytes, bytearray)) else bytes(body or b"")) > limit:
         await _close_response(response)
         raise RuntimeError(f"{label}响应过大，已超过 {limit} 字节上限")
-
-
 async def _bind_outbound_host(
     url: str, *, label: str = "出站地址", allow_private: bool | None = None, allowed_private_hosts: set[str] | None = None,
 ) -> tuple[str, str | None]:
     parsed = urlparse(str(url))
     hostname = parsed.hostname
-    if not hostname:
-        return str(url), None
-    if allow_private is None:
-        allow_private = not bool(os.getenv("AUTOLIST_ACCESS_TOKEN", "").strip())
-    if allow_private or host_is_allowlisted(hostname, allowed_private_hosts):
+    if not hostname or _default_allow_private(allow_private) or host_is_allowlisted(hostname, allowed_private_hosts):
         return str(url), None
     try:
         ipaddress.ip_address(hostname)
         return str(url), None
     except ValueError:
         pass
-    cached = _cached_dns_addresses(hostname, parsed.port)
-    if cached is not None:
-        ip_strs = cached
+    cache_key = f"{hostname}:{parsed.port or ''}"
+    entry = _dns_address_cache.get(cache_key)
+    if entry is not None and time.monotonic() - entry[0] < DNS_CACHE_TTL_SECONDS:
+        ip_strs = entry[1]
     else:
         try:
             raw = await asyncio.to_thread(socket.getaddrinfo, hostname, parsed.port or None, type=socket.SOCK_STREAM)
@@ -232,21 +173,18 @@ async def _bind_outbound_host(
         if not raw:
             raise ValueError(f"{label}目标域名无法解析")
         ip_strs = tuple(str(a[4][0]) for a in raw)
-        _remember_dns_addresses(hostname, parsed.port, ip_strs)
+        if len(_dns_address_cache) > 256:
+            _dns_address_cache.clear()
+        _dns_address_cache[cache_key] = (time.monotonic(), ip_strs)
     pinned = None
     for s in ip_strs:
         cand = ipaddress.ip_address(s)
         if is_private_or_reserved_address(cand):
             raise ValueError(f"{label}不能访问内网或保留地址")
-        if pinned is None:
-            pinned = cand
+        pinned = pinned or cand
     host = f"{hostname}:{parsed.port}" if parsed.port else str(hostname)
     bhost = f"[{pinned}]" if isinstance(pinned, ipaddress.IPv6Address) else str(pinned)
-    if parsed.port:
-        bhost = f"{bhost}:{parsed.port}"
-    return urlunparse(parsed._replace(netloc=bhost)), host
-
-
+    return urlunparse(parsed._replace(netloc=f"{bhost}:{parsed.port}" if parsed.port else bhost)), host
 async def _dispatch_hop(
     client: Any, method: str, url: str, *, headers: dict[str, str], json: Any, content: Any,
     auth: Any, extensions: dict[str, Any] | None, is_mock_client: bool, request_is_mock: bool,
@@ -257,28 +195,25 @@ async def _dispatch_hop(
         if fn is None:
             raise RuntimeError(f"客户端不支持 {method} 请求")
         resp = await fn(url, headers=headers or None, json=json, content=content)
-        await _read_response_limited(resp, limit=limit, label=label)
-        return resp
-    kw = {"headers": headers or None, "json": json, "content": content, "auth": auth, "follow_redirects": False, "extensions": extensions}
-    if request_is_mock:
-        resp = await client.request(method, url, **kw)
-        await _read_response_limited(resp, limit=limit, label=label)
-        return resp
-    if stream_is_mock:
-        res = client.stream(method, url, **kw)
-        if inspect.isawaitable(res):
-            res = await res
-        if hasattr(res, "__aenter__"):
-            async with res as resp:
+    else:
+        kw = {"headers": headers or None, "json": json, "content": content, "auth": auth, "follow_redirects": False, "extensions": extensions}
+        if request_is_mock:
+            resp = await client.request(method, url, **kw)
+        elif stream_is_mock:
+            res = client.stream(method, url, **kw)
+            if inspect.isawaitable(res):
+                res = await res
+            if hasattr(res, "__aenter__"):
+                async with res as resp:
+                    await _read_response_limited(resp, limit=limit, label=label)
+                    return resp
+            resp = res
+        else:
+            async with client.stream(method, url, **kw) as resp:
                 await _read_response_limited(resp, limit=limit, label=label)
                 return resp
-        await _read_response_limited(res, limit=limit, label=label)
-        return res
-    async with client.stream(method, url, **kw) as resp:
-        await _read_response_limited(resp, limit=limit, label=label)
-        return resp
-
-
+    await _read_response_limited(resp, limit=limit, label=label)
+    return resp
 async def safe_request(
     client: Any, method: str, url: str, *, headers: dict[str, str] | None = None, params: Any = None,
     json: Any = None, content: Any = None, auth: Any = None, allow_private: bool | None = None,
@@ -287,8 +222,7 @@ async def safe_request(
 ) -> Any:
     if max_response_bytes < 1:
         raise ValueError("出站响应大小上限无效")
-    current_method = str(method or "GET").upper()
-    raw_url = str(url)
+    current_method, raw_url = str(method or "GET").upper(), str(url)
     initial_method = getattr(client, current_method.lower(), None)
     if initial_method is None:
         raise RuntimeError(f"客户端不支持 {current_method} 请求")
@@ -301,15 +235,12 @@ async def safe_request(
             raw_url, allow_private = f"https://mock.invalid/{raw_url.lstrip('/')}", True
         else:
             raw_url = urljoin(base_url, raw_url)
-    current = initial = await validate_outbound_url_async(
-        raw_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts,
-    )
+    current = initial = await validate_outbound_url_async(raw_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
     default_headers = {} if is_mock_client else dict(getattr(client, "headers", {}) or {})
     explicit_headers = dict(headers or {})
     try:
         for hop in range(max_redirects + 1):
-            same = _same_origin(initial, current)
-            orig_hostname = urlparse(current).hostname
+            same, orig_hostname = _same_origin(initial, current), urlparse(current).hostname
             bound_url, orig_host = (
                 await _bind_outbound_host(current, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
                 if not is_mock_client and not proxy_mode else (current, None)
@@ -340,12 +271,9 @@ async def safe_request(
                 return resp
             if hop >= max_redirects:
                 raise RuntimeError("出站请求重定向次数过多")
-            loc = resp.headers.get("location")
-            if not loc:
+            if not (loc := resp.headers.get("location")):
                 raise RuntimeError("出站请求重定向缺少 Location")
-            next_url = await validate_outbound_url_async(
-                urljoin(current, loc), label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts,
-            )
+            next_url = await validate_outbound_url_async(urljoin(current, loc), label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
             if not _same_origin(initial, next_url) and _has_sensitive_query(next_url):
                 raise RuntimeError("跨域重定向包含敏感查询参数，已阻止请求")
             if resp.status_code == 303 or (resp.status_code in {301, 302} and current_method not in {"GET", "HEAD"}):
@@ -357,11 +285,8 @@ async def safe_request(
     finally:
         if not is_mock_client:
             client.headers = default_headers
-
-
 def safe_detail_url(value: Any) -> str | None:
-    raw = str(value or "").strip()
-    if not raw:
+    if not (raw := str(value or "").strip()):
         return None
     try:
         parsed = urlparse(raw)
@@ -371,14 +296,11 @@ def safe_detail_url(value: Any) -> str | None:
         return urlunparse(parsed._replace(query=urlencode(safe_q, doseq=True), fragment=""))
     except ValueError:
         return None
-
-
 async def validate_remote_icon_url(source: str, site_base_url: str) -> None:
     try:
         base = await asyncio.to_thread(validate_outbound_url, site_base_url, label="站点地址", allow_private=True)
         pb, ps = urlparse(base), urlparse(source)
         same_host = bool(pb.hostname and ps.hostname and pb.hostname.lower() == ps.hostname.lower())
-        allow_priv = same_host and not bool(os.getenv("AUTOLIST_ACCESS_TOKEN", "").strip())
-        await asyncio.to_thread(validate_outbound_url, source, label="图标地址", allow_private=allow_priv)
+        await asyncio.to_thread(validate_outbound_url, source, label="图标地址", allow_private=same_host and _default_allow_private(None))
     except ValueError as exc:
         raise RuntimeError(str(exc)) from exc

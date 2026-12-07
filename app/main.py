@@ -1,7 +1,5 @@
 """AutoList FastAPI entrypoint: middleware, routers, and application lifespan."""
-
 from __future__ import annotations
-
 import asyncio
 import os
 import time
@@ -9,14 +7,12 @@ import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
-
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
 from . import state
 from .api import backups, completion, downloads, films, history, home, images, logs, picks, playlists, search, selection, sites, sync, system, timeline
 from .clients import close_search_clients
@@ -28,7 +24,6 @@ from .security import extract_access_token, is_signed_media_path, media_signatur
 from .services.automation import sync_scheduler
 from .state import AUTH_EXEMPT_PATHS
 from .tasks import recover_after_restart
-
 _ENABLE_DOCS = os.getenv("AUTOLIST_ENABLE_DOCS", "").strip().lower() == "true"
 _COMPRESSIBLE_TYPES = ("text/", "application/json", "application/javascript", "application/manifest+json", "application/xml", "image/svg+xml")
 _COMPRESS_MIN_BYTES = 1024
@@ -47,8 +42,6 @@ TOKEN_FAILURE_WINDOW_SECONDS = 60
 TOKEN_FAILURE_LIMIT = 10
 _MAX_TRACKED_FAILURE_IPS = 1000
 _token_failure_by_ip: dict[str, list[float]] = {}
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     initialize()
@@ -65,30 +58,22 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             state.scheduler_task.cancel()
             await asyncio.gather(state.scheduler_task, return_exceptions=True)
         await close_search_clients()
-
-
 app = FastAPI(
     title="AutoList", version=APP_VERSION, lifespan=lifespan,
     docs_url="/docs" if _ENABLE_DOCS else None, redoc_url="/redoc" if _ENABLE_DOCS else None, openapi_url="/openapi.json" if _ENABLE_DOCS else None,
 )
-
-
 def _compressible(headers: MutableHeaders) -> bool:
     ct = headers.get("content-type", "").lower()
     return "content-encoding" not in headers and ct.startswith(_COMPRESSIBLE_TYPES) and not ct.startswith("text/event-stream")
-
-
 class TextCompressionMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
-
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or "gzip" not in Headers(scope=scope).get("accept-encoding", "").lower():
             await self.app(scope, receive, send)
             return
         pending: Message | None = None
         compressor: Any = None
-
         async def wrapped(message: Message) -> None:
             nonlocal pending, compressor
             if message["type"] == "http.response.start":
@@ -122,28 +107,19 @@ class TextCompressionMiddleware:
                 return
             data = compressor.compress(body) + (b"" if more else compressor.flush())
             await send({"type": "http.response.body", "body": data, "more_body": more})
-
         await self.app(scope, receive, wrapped)
-
-
 app.mount("/assets", StaticFiles(directory=Path(__file__).parent / "static"), name="assets")
 system.APP_VERSION = app.version
 for _mod in (system, downloads, sync, sites, playlists, search, selection, history, films, home, picks, timeline, images, logs, backups, completion):
     app.include_router(_mod.router)
-
-
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = sanitize_sensitive_text(exc.detail, 500) if isinstance(exc.detail, str) else exc.detail
     return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
-
-
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     event_logger().error(f"unhandled_server_error: {request.method} {request.url.path}", exc_info=exc)
     return JSONResponse({"detail": "系统内部错误，请稍后重试"}, status_code=500)
-
-
 def _token_failure_rate_limited(client_ip: str = "unknown") -> bool:
     now = time.monotonic()
     if len(_token_failure_by_ip) > _MAX_TRACKED_FAILURE_IPS:
@@ -156,8 +132,6 @@ def _token_failure_rate_limited(client_ip: str = "unknown") -> bool:
         return True
     failures.append(now)
     return False
-
-
 @app.middleware("http")
 async def request_size_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
     limit = MAX_IMPORT_HTTP_BODY_BYTES if request.url.path in IMPORT_ROUTE_PATHS else MAX_REQUEST_BODY_BYTES
@@ -175,8 +149,6 @@ async def request_size_middleware(request: Request, call_next):  # type: ignore[
         if length > limit:
             return JSONResponse({"detail": "请求体过大"}, status_code=413)
     return await call_next(request)
-
-
 @app.middleware("http")
 async def access_token_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
     if not access_token_required():
@@ -194,8 +166,6 @@ async def access_token_middleware(request: Request, call_next):  # type: ignore[
             return JSONResponse({"detail": "尝试过于频繁，请稍后再试"}, status_code=429)
         return JSONResponse({"detail": "需要有效的访问令牌"}, status_code=401)
     return await call_next(request)
-
-
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
     response = await call_next(request)
@@ -212,6 +182,4 @@ async def security_headers_middleware(request: Request, call_next):  # type: ign
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
     )
     return response
-
-
 app.add_middleware(TextCompressionMiddleware)

@@ -1,58 +1,42 @@
 """MoviePilot：提交下载、下载与整理历史、按种子名识别。"""
-
 from __future__ import annotations
-
 import re
 from typing import Any
-
 import httpx
-
 from ..config import settings
 from ..outbound import safe_request
 from ..util import to_float, to_int
 from .tmdb import TMDBClient
-
 _tmdb_tv_collisions: dict[int, bool] = {}
-
-
 class MoviePilotClient:
     def __init__(self) -> None:
         self.base_url = settings.mp_base_url
         self.headers = {"X-API-KEY": settings.mp_api_key} if settings.mp_api_key else {}
-
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(base_url=self.base_url, timeout=settings.mp_timeout_seconds, follow_redirects=False)
-
     async def _request_json(self, method: str, path: str, **kw: Any) -> Any:
         async with self._client() as client:
             resp = await safe_request(client, method, path, headers=self.headers, label="MoviePilot 地址", allow_private=True, **kw)
             resp.raise_for_status()
             return resp.json()
-
     async def check(self) -> dict[str, Any]:
         if not self.base_url or not settings.mp_api_key:
             return {"ok": False, "configured": False, "message": "未配置 MoviePilot"}
         return {"ok": True, "configured": True, "downloaders": await self._request_json("GET", "/api/v1/download/clients")}
-
     async def _get(self, path: str, params: dict[str, Any]) -> Any:
         body = await self._request_json("GET", path, params=params)
         return body.get("data") if isinstance(body, dict) and "data" in body else body
-
     async def download_history(self, page: int, count: int) -> list[dict[str, Any]]:
         data = await self._get("/api/v1/history/download", {"page": page, "count": count})
         return [i for i in data if isinstance(i, dict)] if isinstance(data, list) else []
-
     async def transfer_history(self, page: int, count: int) -> list[dict[str, Any]]:
         data = await self._get("/api/v1/history/transfer", {"page": page, "count": count})
-        if isinstance(data, dict):
-            data = data.get("list") or []
+        data = data.get("list") or [] if isinstance(data, dict) else data
         return [i for i in data if isinstance(i, dict)] if isinstance(data, list) else []
-
     async def recognize(self, title: str) -> dict[str, Any] | None:
         data = await self._get("/api/v1/media/recognize", {"title": title})
         media = data.get("media_info") if isinstance(data, dict) else None
         return media if isinstance(media, dict) and media.get("title") else None
-
     async def transmission_downloader(self) -> str:
         status = await self.check()
         if not status.get("ok"):
@@ -60,33 +44,22 @@ class MoviePilotClient:
         clients = status.get("downloaders")
         if isinstance(clients, dict):
             clients = clients.get("data") if isinstance(clients.get("data"), list) else []
-        options = [
-            i for i in (clients or [])
-            if isinstance(i, dict) and str(i.get("type") or "").lower() == "transmission" and i.get("name") and i.get("enabled", True) is not False
-        ]
+        options = [i for i in (clients or []) if isinstance(i, dict) and str(i.get("type") or "").lower() == "transmission" and i.get("name") and i.get("enabled", True) is not False]
         if not options:
             raise RuntimeError("MoviePilot 里没有启用的 Transmission 下载器")
         return str(next((i for i in options if i.get("default")), options[0])["name"])
-
     async def download(self, media_in: dict[str, Any], torrent_in: dict[str, Any], downloader: str | None = None) -> Any:
-        tmdb_id = to_int(media_in.get("tmdb_id"))
-        if tmdb_id <= 0:
+        if (tmdb_id := to_int(media_in.get("tmdb_id"))) <= 0:
             raise RuntimeError("缺少 TMDB 编号，MoviePilot 无法识别分类")
         tp = dict(torrent_in)
-        factor = tp.pop("volume_factor", None)
-        if factor is not None and tp.get("downloadvolumefactor") is None:
+        if (factor := tp.pop("volume_factor", None)) is not None and tp.get("downloadvolumefactor") is None:
             tp["downloadvolumefactor"] = to_float(factor)
-        pub = tp.pop("publish_time", None)
-        if pub and not tp.get("pubdate"):
+        if (pub := tp.pop("publish_time", None)) and not tp.get("pubdate"):
             tp["pubdate"] = str(pub)
         tp.pop("detail_url", None)
-
         async def add(by_id: bool) -> Any:
-            body: dict[str, Any] = {"torrent_in": tp, "downloader": downloader}
-            if by_id:
-                body.update({"media_source": "themoviedb", "media_id": str(tmdb_id)})
+            body: dict[str, Any] = {"torrent_in": tp, "downloader": downloader, **({"media_source": "themoviedb", "media_id": str(tmdb_id)} if by_id else {})}
             return await self._request_json("POST", "/api/v1/download/add", json=body)
-
         title = str(tp.get("title") or "")
         if await _tmdb_has_tv(tmdb_id):
             for cand in _recognition_titles(title, media_in):
@@ -101,23 +74,15 @@ class MoviePilotClient:
             if media and to_int(media.get("tmdb_id")) == tmdb_id and str(media.get("type")) in {"电影", "movie"}:
                 return await add(False)
         return result
-
-
 def _recognition_titles(title: str, media_in: dict[str, Any]) -> list[str]:
-    candidates = [title]
-    year = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", title)
+    candidates, year = [title], re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", title)
     tail = title[year.end():].strip() if year else title
     ry = str(media_in.get("tmdb_year") or media_in.get("year") or (year.group(0) if year else "")).strip()
     zh, orig = str(media_in.get("tmdb_title") or "").strip(), str(media_in.get("tmdb_original_title") or "").strip()
     for names in ((zh, orig), (orig,), (zh,)):
-        name = " ".join(p for p in names if p)
-        if name and ry:
-            cand = f"{name} {ry} {tail}".strip()
-            if cand not in candidates:
-                candidates.append(cand)
+        if (name := " ".join(p for p in names if p)) and ry and (cand := f"{name} {ry} {tail}".strip()) not in candidates:
+            candidates.append(cand)
     return candidates
-
-
 async def _tmdb_has_tv(tmdb_id: int) -> bool:
     if tmdb_id in _tmdb_tv_collisions:
         return _tmdb_tv_collisions[tmdb_id]
@@ -125,8 +90,7 @@ async def _tmdb_has_tv(tmdb_id: int) -> bool:
         return False
     client = TMDBClient()
     try:
-        _, params = client._auth()
-        await client._get(f"/tv/{int(tmdb_id)}", params)
+        await client._get(f"/tv/{int(tmdb_id)}", client._auth()[1])
         found = True
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code != 404:

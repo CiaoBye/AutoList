@@ -7,9 +7,7 @@ import { useLoad, useToast } from "../../hooks";
 import { href, navigate } from "../../router";
 import type { AutomationStarted, PlaylistRow, PlaylistSynced } from "../../types";
 import { SectionHead, useAction } from "./shared";
-
 const INTERVALS = [6, 12, 24, 48, 72, 168];
-
 function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
   playlist: PlaylistRow; index: number; total: number; busy: boolean; run: ReturnType<typeof useAction>["run"]; reload: () => Promise<void>; onMove: (direction: -1 | 1) => void;
 }) {
@@ -20,7 +18,6 @@ function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
   const setSync = (enabled: boolean, hours: number) => void run(() => api(`/api/playlists/${playlist.id}/sync-settings`, { method: "PUT", body: { enabled, interval_hours: hours } }), "同步设置已保存", reload);
   const setAutomation = (enabled: boolean, size: number) => void run(() => api(`/api/playlists/${playlist.id}/automation`, { method: "PUT", body: { enabled, auto_select: false, batch_size: Math.min(200, Math.max(1, size || 50)) } }), "自动补全设置已保存", reload);
   const titleId = `playlist-${playlist.id}`;
-
   return (
     <section class="card setting-card" aria-labelledby={titleId}>
       <header class="setting-card-head playlist-head">
@@ -48,7 +45,6 @@ function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
           </>
         )}
       </header>
-
       <div class="setting-row setting-row-field">
         <span class="setting-row-text"><strong>识别与入库</strong></span>
         <span class="setting-row-control setting-row-buttons">
@@ -60,7 +56,6 @@ function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
           <button class="btn btn-small" type="button" disabled={busy} onClick={() => post(`/api/playlists/${playlist.id}/library-scan`, "已开始刷新 Emby 状态")}>刷新 Emby 状态</button>
         </span>
       </div>
-
       {playlist.source_url ? (
         <>
           <div class="setting-row setting-row-field">
@@ -92,7 +87,6 @@ function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
       ) : (
         <div class="setting-row"><span class="setting-row-text"><strong>来源同步</strong></span></div>
       )}
-
       <div class="setting-row setting-row-field">
         <label class="setting-row-text" for={`${titleId}-automation`}><strong>新片自动补全</strong></label>
         <span class="setting-row-control setting-row-control-narrow">
@@ -101,7 +95,6 @@ function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
           <input id={`${titleId}-automation`} class="switch" type="checkbox" role="switch" checked={Boolean(playlist.automation_enabled)} disabled={busy} onChange={(e) => setAutomation((e.target as HTMLInputElement).checked, Number(batch))} />
         </span>
       </div>
-
       <div class="setting-row setting-row-actions">
         <button class="btn btn-small" type="button" disabled={busy} onClick={() => post<AutomationStarted>(`/api/playlists/${playlist.id}/automation/run`, (r) => r.message || "已开始后台补全")}>立即后台补全</button>
         <span class="grow" />
@@ -113,14 +106,12 @@ function PlaylistCard({ playlist, index, total, busy, run, reload, onMove }: {
     </section>
   );
 }
-
 export function Playlists() {
   const toast = useToast();
   const playlists = useLoad<PlaylistRow[]>((signal) => api<PlaylistRow[]>("/api/playlists", { signal }), [], undefined, "playlists");
   const [importing, setImporting] = useState(false);
   const { busy, run } = useAction();
   const list = playlists.data || [];
-
   const move = (index: number, direction: -1 | 1) => {
     const ids = list.map((item) => item.id);
     const target = index + direction;
@@ -128,7 +119,6 @@ export function Playlists() {
     [ids[index], ids[target]] = [ids[target], ids[index]];
     void run(() => api("/api/playlists/reorder", { method: "POST", body: { ids } }), "顺序已保存", () => playlists.reload());
   };
-
   return (
     <div class="settings-form">
       <SectionHead title="编目" actions={<button class="btn btn-primary" type="button" onClick={() => setImporting(true)}>导入片单</button>} />

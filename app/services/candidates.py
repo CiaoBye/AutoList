@@ -1,14 +1,11 @@
 """Candidate presentation for the film detail and pick views."""
-
 from __future__ import annotations
-
 import json
 import re
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from typing import Any
-
 from ..candidate_policy import exclusion_overridable, normalized_policy
 from ..database import config_values, db_read_version
 from ..domain.releases import cluster_releases
@@ -16,27 +13,20 @@ from ..outbound import safe_detail_url
 from ..state import raw_candidates
 from ..util import promotion_expired, resource_fingerprint, to_int, volume_factor_value
 from .films import CANDIDATE_RETENTION_DAYS, current_candidate_tasks
-
 _PUBLISH_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _CANDIDATE_ROWS_CACHE: dict[tuple[Any, ...], dict[int, list[dict[str, Any]]]] = {}
-
-
 @lru_cache(maxsize=1024)
 def _decode_meta_json(raw: str) -> dict[str, Any]:
     try:
         return val if isinstance((val := json.loads(raw)), dict) else {}
     except (TypeError, json.JSONDecodeError):
         return {}
-
-
 @lru_cache(maxsize=256)
 def _decode_breakdown_json(raw: str) -> list[Any]:
     try:
         return val if isinstance((val := json.loads(raw)), list) else []
     except (TypeError, json.JSONDecodeError):
         return []
-
-
 @lru_cache(maxsize=512)
 def _publish_date_str(text: str) -> str | None:
     if m := _PUBLISH_DATE_RE.match(text):
@@ -45,15 +35,11 @@ def _publish_date_str(text: str) -> str | None:
         return parsedate_to_datetime(text).date().isoformat()
     except (TypeError, ValueError, IndexError):
         return None
-
-
 def publish_date(value: Any) -> str | None:
     if not value:
         return None
     text = value.strip() if type(value) is str else str(value).strip()
     return _publish_date_str(text) if text else None
-
-
 def present_candidates(
     rows: list[dict[str, Any]], site_rows: list[dict[str, Any]], *, available_contexts: set[str] | None = None, _site_profiles: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
@@ -117,8 +103,6 @@ def present_candidates(
             grouped.append(primary)
     grouped.sort(key=lambda i: (to_int(i["rank_no"] or 0), to_int(i.get("ranking") or 0)))
     return grouped
-
-
 def latest_candidate_rows(conn: Any, item_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     if not item_ids:
         return {}
@@ -152,16 +136,12 @@ def latest_candidate_rows(conn: Any, item_ids: list[int]) -> dict[int, list[dict
         _CANDIDATE_ROWS_CACHE.clear()
     _CANDIDATE_ROWS_CACHE[cache_key] = grouped
     return grouped
-
-
 def resolution_order() -> list[str]:
     try:
         raw = json.loads(config_values().get("candidate_policy") or "{}")
     except (TypeError, json.JSONDecodeError):
         raw = {}
     return list(normalized_policy(raw)["resolution_order"])
-
-
 def candidate_view(
     rows: list[dict[str, Any]], site_rows: list[dict[str, Any]], *, available_contexts: set[str] | None = None,
     res_order: set[str] | None = None, _site_profiles: dict[str, dict[str, Any]] | None = None,

@@ -1,12 +1,8 @@
 """影片：列表、详情、单片寻片与识别修正（重新识别、手动指定 TMDB）。"""
-
 from __future__ import annotations
-
 from typing import Any
-
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-
 from ..clients import EmbyClient, TMDBClient
 from ..config import settings
 from ..database import connect
@@ -39,11 +35,8 @@ from ..services.recognition import localize_media, recognize_item
 from ..services.search import begin_search_task_slot, run_search
 from ..tasks import SEARCH
 from ..util import to_int
-
 router = APIRouter()
 MAX_FILM_PAGE_SIZE = 200
-
-
 def _valid_status_filter(status: str) -> str:
     if status == "all" or status in FILM_STATUSES or status in {"watch:watched", "watch:unwatched"}:
         return status
@@ -52,8 +45,6 @@ def _valid_status_filter(status: str) -> str:
     if status.startswith("issue:") and status.split(":", 1)[1] in FILM_ISSUE_LABELS:
         return status
     raise HTTPException(422, "不支持的状态筛选")
-
-
 def _status_matches(film: dict[str, Any], status: str) -> bool:
     if status == "all":
         return True
@@ -65,8 +56,6 @@ def _status_matches(film: dict[str, Any], status: str) -> bool:
         tier = status.split(":", 1)[1]
         return film["status"] == "in_library" and (not film.get("library_tier") if tier == "unknown" else film.get("library_tier") == int(tier))
     return film["status"] == status
-
-
 @router.get("/api/films", response_model=FilmPage)
 async def films(playlist_id: int | None = None, status: str = "all", q: str = Query(default="", max_length=120), page: int = 1, page_size: int = 60) -> dict[str, Any]:
     status = _valid_status_filter(status)
@@ -82,8 +71,6 @@ async def films(playlist_id: int | None = None, status: str = "all", q: str = Qu
     safe_page = max(1, min(to_int(page, 1), pages))
     start = (safe_page - 1) * safe_size
     return {"items": filtered[start:start + safe_size], "total": len(filtered), "page": safe_page, "page_size": safe_size, "pages": pages, "counts": counts, "playlists": playlists}
-
-
 async def _library_versions(item: dict[str, Any]) -> list[dict[str, Any]]:
     if not settings.emby_base_url or not settings.emby_api_key:
         return []
@@ -91,12 +78,8 @@ async def _library_versions(item: dict[str, Any]) -> list[dict[str, Any]]:
         return await EmbyClient().versions(item.get("tmdb_id"), item.get("tmdb_imdb_id") or item.get("imdb_id"))
     except Exception:
         return []
-
-
 def _best_tier(versions: list[dict[str, Any]]) -> int | None:
     return max(tiers) if (tiers := [v["tier"] for v in versions if v.get("tier")]) else None
-
-
 @router.get("/api/films/{item_id}", response_model=FilmDetail)
 async def film_detail(item_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -124,25 +107,17 @@ async def film_detail(item_id: int) -> dict[str, Any]:
         "upgrade_searching": film["library_state"] == "in_library" and searching_now, "upgrade_enabled": settings.upgrade_enabled,
         "history": history, "search": search, "search_site_count": search_sites,
     }
-
-
 def _film_row(item_id: int) -> dict[str, Any]:
     with connect() as conn:
         if item := film_item(conn, item_id):
             return item
     raise HTTPException(404, "影片不存在")
-
-
 def _require_upgrade_enabled() -> None:
     if not settings.upgrade_enabled:
         raise HTTPException(409, "升级画质功能已关闭（馆务 → 馆规里可以打开）")
-
-
 def _require_tmdb() -> None:
     if not settings.tmdb_api_key:
         raise HTTPException(422, "请先在馆务中填写 TMDB API Key")
-
-
 def _start_single_search(conn: Any, item: dict[str, Any], item_id: int, trigger: str, *, upgrade_above: int | None = None) -> int:
     if item_in_active_search(conn, item["playlist_id"], item_id):
         raise HTTPException(409, "这部影片正在寻片")
@@ -151,8 +126,6 @@ def _start_single_search(conn: Any, item: dict[str, Any], item_id: int, trigger:
         raise HTTPException(422, "请先在馆务中选择至少一个参与搜索的站点")
     rank = to_int(item["rank_no"] or 0)
     return insert_search_task(conn, item["playlist_id"], range_start=rank, range_end=rank, trigger=trigger, site_ids=site_ids, item_ids=[item_id], upgrade_above=upgrade_above)
-
-
 @router.post("/api/films/{item_id}/clear-candidates", response_model=FilmCleared)
 async def clear_film_candidates(item_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -161,15 +134,11 @@ async def clear_film_candidates(item_id: int) -> dict[str, Any]:
         if item_in_active_search(conn, item["playlist_id"], item_id):
             raise HTTPException(409, "这部影片正在寻片")
     return {"cleared": clear_candidates(item_id)}
-
-
 @router.post("/api/films/{item_id}/dismiss-failure", response_model=FilmCleared)
 async def dismiss_film_failure(item_id: int) -> dict[str, Any]:
     _film_row(item_id)
     dismiss_submit_failure(item_id)
     return {"cleared": 1}
-
-
 @router.post("/api/films/{item_id}/search", response_model=FilmSearchStarted)
 async def search_film(item_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -180,8 +149,6 @@ async def search_film(item_id: int) -> dict[str, Any]:
         task_id = _start_single_search(conn, item, item_id, "film")
     SEARCH.start(task_id, run_search(task_id))
     return {"id": task_id, "status": "queued", "total": 1}
-
-
 @router.post("/api/films/{item_id}/upgrade-search", response_model=FilmSearchStarted)
 async def upgrade_search_film(item_id: int) -> dict[str, Any]:
     _require_upgrade_enabled()
@@ -202,8 +169,6 @@ async def upgrade_search_film(item_id: int) -> dict[str, Any]:
     event_logger().info("film_upgrade_search", extra={"movie": item["original_title"], "detail": f"升级搜索：现有最高 {tier}p"})
     SEARCH.start(task_id, run_search(task_id))
     return {"id": task_id, "status": "queued", "total": 1}
-
-
 @router.post("/api/films/upgrade-search", response_model=FilmsUpgradeStarted)
 async def upgrade_search_films(payload: FilmsUpgradePayload) -> dict[str, Any]:
     _require_upgrade_enabled()
@@ -245,16 +210,12 @@ async def upgrade_search_films(payload: FilmsUpgradePayload) -> dict[str, Any]:
         started += len(items)
     event_logger().info("films_upgrade_search", extra={"detail": f"批量升级搜索 {started} 部"})
     return {"started": started, "task_ids": task_ids, "skipped": skipped}
-
-
 async def _recheck_library(item_id: int) -> None:
     if not settings.emby_base_url or not settings.emby_api_key:
         return
     item = _film_row(item_id)
     st, eid, tag = await library_details(EmbyClient(), canonical_item_title(item), canonical_item_year(item), item.get("tmdb_id"), item.get("tmdb_imdb_id") or item.get("imdb_id"))
     store_library_state(item_id, st, eid, tag)
-
-
 @router.post("/api/films/{item_id}/recognize", response_model=FilmDetail)
 async def recognize_film(item_id: int) -> dict[str, Any]:
     item = _film_row(item_id)
@@ -269,8 +230,6 @@ async def recognize_film(item_id: int) -> dict[str, Any]:
     await _recheck_library(item_id)
     event_logger().info("film_reidentified", extra={"movie": item["original_title"], "detail": f"重新识别为 TMDB {media.get('id')}（{media.get('title') or media.get('original_title')}）"})
     return await film_detail(item_id)
-
-
 @router.get("/api/films/{item_id}/tmdb-matches", response_model=list[TmdbMatch])
 async def tmdb_matches(item_id: int, q: str = Query(default="", max_length=120), year: int | None = None) -> list[dict[str, Any]]:
     item = _film_row(item_id)
@@ -290,8 +249,6 @@ async def tmdb_matches(item_id: int, q: str = Query(default="", max_length=120),
         }
         for o in options[:10]
     ]
-
-
 @router.post("/api/films/{item_id}/tmdb", response_model=FilmDetail)
 async def set_film_tmdb(item_id: int, payload: FilmTmdbPayload) -> dict[str, Any]:
     item = _film_row(item_id)

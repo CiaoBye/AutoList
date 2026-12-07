@@ -2,9 +2,7 @@ import type { ComponentChildren } from "preact";
 import { excludedReasons, excludedSentence, formatTime } from "../format";
 import type { FilmDetail } from "../types";
 import { ReleaseFacts, ReleaseTitle } from "./CandidateRow";
-
 type Excluded = FilmDetail["excluded_candidates"][number];
-
 export function ExcludedPanel({ summary, count, candidates, nextSearchAt, busy, onRelease, identity, onFixIdentity, identityHref, children }: {
   summary: FilmDetail["excluded_summary"]; count: number; candidates: Excluded[]; nextSearchAt: string | null | undefined; busy: boolean;
   onRelease: (candidate: Excluded) => void; identity?: FilmDetail["identity_flag"]; onFixIdentity?: (tmdbId: number) => void; identityHref?: string; children?: ComponentChildren;

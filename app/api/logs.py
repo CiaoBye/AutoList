@@ -1,33 +1,22 @@
 """Application event log reader for the logs page."""
-
 from __future__ import annotations
-
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 from fastapi import APIRouter, HTTPException
-
 from ..config import settings
 from ..responses import LogEvent
-
 router = APIRouter()
 _TAIL_BYTES = 800 * 1024
-
-
 def _log_path() -> Path:
     return Path(settings.data_dir) / "logs" / "autolist.log"
-
-
 def _timestamp(value: Any) -> datetime | None:
     try:
         stamp = datetime.fromisoformat(str(value))
     except (TypeError, ValueError):
         return None
     return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
-
-
 @router.get("/api/logs/events", response_model=list[LogEvent])
 async def log_events(limit: int = 200, level: str = "", query: str = "", before: str = "") -> list[dict[str, Any]]:
     safe_limit, levels = max(1, min(limit, 500)), {i.strip().upper() for i in level.split(",") if i.strip()}
@@ -66,8 +55,6 @@ async def log_events(limit: int = 200, level: str = "", query: str = "", before:
         first -= 1
         page.insert(0, events[first])
     return list(reversed(page))
-
-
 @router.delete("/api/logs/events")
 async def clear_log_events() -> dict[str, Any]:
     path = _log_path()

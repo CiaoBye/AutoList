@@ -2,9 +2,7 @@ import { useState } from "preact/hooks";
 import type { SettingsHealth } from "./health";
 import { DirtyNote, SwitchRow, useAction } from "./shared";
 import { useSettingsDraft } from "./useSettingsForm";
-
 const FIELDS = ["outbound_proxy_url", "tmdb_proxy_enabled", "pt_proxy_enabled"];
-
 export function ProxySettings({ health }: { health: SettingsHealth }) {
   const { form, set, cleared, toggleClear, configured, dirty, save, reset } = useSettingsDraft(FIELDS, health.settings);
   const { busy, run } = useAction();

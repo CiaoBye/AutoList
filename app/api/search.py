@@ -1,11 +1,7 @@
 """AutoList HTTP routes for search tasks."""
-
 from __future__ import annotations
-
 from typing import Any
-
 from fastapi import APIRouter, HTTPException
-
 from ..database import connect
 from ..queries import search as queries
 from ..queries.sites import searchable_site_ids
@@ -14,10 +10,7 @@ from ..schemas import TaskPayload
 from ..services.search import MAX_SEARCH_ITEMS, begin_search_task_slot, create_followup_search_task, run_search, searchable_playlist_items, update_task
 from ..tasks import SEARCH
 from ..util import to_int
-
 router = APIRouter()
-
-
 @router.post("/api/search-tasks", response_model=SearchTaskStarted)
 async def create_task(payload: TaskPayload) -> dict[str, Any]:
     if payload.scope == "range" and payload.range_end < payload.range_start:
@@ -47,14 +40,10 @@ async def create_task(payload: TaskPayload) -> dict[str, Any]:
         )
     SEARCH.start(task_id, run_search(task_id))
     return {"id": task_id, "status": "queued", "total": len(item_ids), "scope": payload.scope}
-
-
 @router.get("/api/search-tasks", response_model=list[SearchTask])
 async def search_tasks(playlist_id: int | None = None, limit: int = 20) -> list[dict[str, Any]]:
     with connect() as conn:
         return queries.recent_search_tasks(conn, playlist_id, max(1, min(limit, 100)))
-
-
 @router.post("/api/search-tasks/{task_id}/cancel", response_model=SearchTaskCancelled)
 async def cancel_task(task_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -69,31 +58,23 @@ async def cancel_task(task_id: int) -> dict[str, Any]:
     if cur and cur["status"] in {"queued", "running"}:
         update_task(task_id, status="cancelled")
     return {"id": task_id, "status": "cancelled"}
-
-
 @router.get("/api/search-tasks/{task_id}", response_model=SearchTask)
 async def task_status(task_id: int) -> dict[str, Any]:
     with connect() as conn:
         if not (task := queries.get_search_task(conn, task_id)):
             raise HTTPException(404, "搜索任务不存在")
         return {**dict(task), "attempt_summary": queries.attempt_summary(conn, task_id)}
-
-
 @router.get("/api/search-tasks/{task_id}/attempts", response_model=SearchAttempts)
 async def task_attempts(task_id: int, limit: int = 500) -> dict[str, Any]:
     with connect() as conn:
         if not queries.get_search_task(conn, task_id):
             raise HTTPException(404, "搜索任务不存在")
         return {"items": queries.task_attempts(conn, task_id, max(1, min(limit, 2000))), "sites": queries.task_site_summaries(conn, task_id)}
-
-
 @router.post("/api/search-tasks/{task_id}/retry", response_model=SearchTaskStarted)
 async def retry_task(task_id: int) -> dict[str, Any]:
     new_id, total = create_followup_search_task(task_id, True)
     SEARCH.start(new_id, run_search(new_id))
     return {"id": new_id, "status": "queued", "total": total, "parent_task_id": task_id}
-
-
 @router.post("/api/search-tasks/{task_id}/restart", response_model=SearchTaskStarted)
 async def restart_task(task_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -105,8 +86,6 @@ async def restart_task(task_id: int) -> dict[str, Any]:
     new_id, total = create_followup_search_task(task_id, False)
     SEARCH.start(new_id, run_search(new_id))
     return {"id": new_id, "status": "queued", "total": total, "parent_task_id": task_id}
-
-
 @router.get("/api/search-tasks/{task_id}/logs", response_model=list[SearchTaskLog])
 async def task_logs(task_id: int, limit: int = 200) -> list[dict[str, Any]]:
     with connect() as conn:

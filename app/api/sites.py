@@ -1,18 +1,14 @@
 """AutoList HTTP routes for PT sites."""
-
 from __future__ import annotations
-
 import asyncio
 import base64
 import html
 import sqlite3
 from typing import Any
 from urllib.parse import urlparse
-
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-
 from ..clients import site_proxy
 from ..config import APP_VERSION, settings
 from ..database import connect
@@ -29,13 +25,10 @@ from ..sites.engine import search_page_url
 from ..sites.errors import SEARCH_CAPTCHA_MESSAGE
 from ..state import remember_site_icon, site_icon_cache
 from ..util import raster_image_media_type, to_int
-
 router = APIRouter()
 MAX_SITE_ICON_BYTES = 512 * 1024
 SITE_ICON_ENDPOINT_VERSION = 2
 _PALETTES = (("#e4ecff", "#3858a6"), ("#f4e9d9", "#8b5d18"), ("#e2f0ea", "#2f6f5d"), ("#eee7fb", "#6657a8"), ("#f7e3e1", "#a7443f"))
-
-
 def validated_rss_url(value: str) -> str:
     if not (normalized := str(value or "").strip()):
         return ""
@@ -43,8 +36,6 @@ def validated_rss_url(value: str) -> str:
         return validate_outbound_url(normalized, label="RSS 地址")
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-
-
 def site_icon_fallback(name: str, base_url: str) -> bytes:
     candidate = "".join(str(name or "").strip().split()) or str(base_url or "?").strip()
     label = html.escape(candidate[:2].upper() or "?", quote=True)
@@ -55,8 +46,6 @@ def site_icon_fallback(name: str, base_url: str) -> bytes:
         f'<rect width="64" height="64" rx="16" fill="{bg}"/>'
         f'<text x="32" y="39" text-anchor="middle" font-family="Arial, sans-serif" font-size="{fs}" font-weight="700" letter-spacing="-1" fill="{fg}">{label}</text></svg>'
     ).encode()
-
-
 def _site_form_values(payload: SitePayload, *, adapter: str, base_url: str, rss_url: str, api_key: str, cookie: str) -> dict[str, Any]:
     return {
         "name": payload.name.strip(), "adapter": adapter, "base_url": base_url, "api_key": api_key, "cookie": cookie,
@@ -65,8 +54,6 @@ def _site_form_values(payload: SitePayload, *, adapter: str, base_url: str, rss_
         "limit_count": payload.limit_count, "limit_gap": payload.limit_gap, "enabled": to_int(payload.enabled),
         "search_enabled": to_int(payload.search_enabled), "supplement_only": to_int(payload.supplement_only),
     }
-
-
 @router.get("/api/sites", response_model=list[Site])
 async def sites() -> list[dict[str, Any]]:
     with connect() as conn:
@@ -93,8 +80,6 @@ async def sites() -> list[dict[str, Any]]:
         ep = signed_media_url(f"/api/sites/{item['id']}/icon")
         item["icon_endpoint"] = f"{ep}{'&' if '?' in ep else '?'}v={SITE_ICON_ENDPOINT_VERSION}"
     return rows
-
-
 @router.get("/api/sites/{site_id}/secrets", response_model=SiteSecrets)
 async def site_secrets(site_id: int, response: Response) -> dict[str, Any]:
     with connect() as conn:
@@ -103,8 +88,6 @@ async def site_secrets(site_id: int, response: Response) -> dict[str, Any]:
         raise HTTPException(404, "站点不存在")
     response.headers["Cache-Control"] = "no-store"
     return {k: str(row[k] or "") for k in ("cookie", "api_key", "rss_url")}
-
-
 @router.get("/api/sites/{site_id}/icon")
 async def site_icon(site_id: int) -> Response:
     if site_id in site_icon_cache:
@@ -141,8 +124,6 @@ async def site_icon(site_id: int) -> Response:
     except Exception:
         fallback = site_icon_fallback(str(row["name"] if "name" in row.keys() else ""), str(row["base_url"] or ""))
         return Response(content=fallback, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
-
-
 @router.get("/api/sites/{site_id}/health-history")
 async def site_health_history(site_id: int, limit: int = 50) -> dict[str, Any]:
     with connect() as conn:
@@ -152,8 +133,6 @@ async def site_health_history(site_id: int, limit: int = 50) -> dict[str, Any]:
     total = to_int(summary["total"] or 0)
     summary["success_rate"] = round(to_int(summary["succeeded"] or 0) / total * 100, 1) if total else None
     return {"site": {"id": site["id"], "name": site["name"]}, "summary": summary, "items": items}
-
-
 @router.post("/api/sites", response_model=SiteSaved)
 async def add_site(payload: SitePayload) -> dict[str, Any]:
     base_url, rss_url = validated_base_url(payload.base_url, "站点地址", True), validated_rss_url(payload.rss_url)
@@ -166,8 +145,6 @@ async def add_site(payload: SitePayload) -> dict[str, Any]:
         raise HTTPException(409, "站点名称已存在") from exc
     event_logger().info("site_added", extra={"site": payload.name.strip(), "detail": f"新增站点【{payload.name.strip()}】"})
     return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled}
-
-
 @router.put("/api/sites/{site_id}", response_model=SiteSaved)
 async def update_site(site_id: int, payload: SitePayload) -> dict[str, Any]:
     base_url = validated_base_url(payload.base_url, "站点地址", True)
@@ -187,8 +164,6 @@ async def update_site(site_id: int, payload: SitePayload) -> dict[str, Any]:
     site_icon_cache.pop(site_id, None)
     event_logger().info("site_updated", extra={"site": payload.name.strip(), "detail": f"更新站点【{payload.name.strip()}】配置"})
     return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled}
-
-
 @router.delete("/api/sites/{site_id}")
 async def delete_site(site_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -198,37 +173,27 @@ async def delete_site(site_id: int) -> dict[str, Any]:
     site_icon_cache.pop(site_id, None)
     event_logger().info("site_deleted", extra={"site": str(site["name"]), "detail": f"删除站点【{site['name']}】"})
     return {"deleted": site_id}
-
-
 @router.post("/api/sites/{site_id}/test", response_model=SiteCheck)
 async def test_site(site_id: int) -> dict[str, Any]:
     with connect() as conn:
         if not (row := queries.get_site(conn, site_id)):
             raise HTTPException(404, "站点不存在")
     return await test_site_config(dict(row))
-
-
 @router.post("/api/sites/test", response_model=SiteChecks)
 async def test_all_sites() -> dict[str, Any]:
     with connect() as conn:
         rows = queries.enabled_sites(conn)
     sem = asyncio.Semaphore(4)
-
     async def probe(site: dict[str, Any]) -> dict[str, Any]:
         async with sem:
             return await test_site_config(site)
-
     results = await asyncio.gather(*(probe(s) for s in rows))
     ok_count = sum(1 for r in results if r["ok"])
     event_logger().info("sites_tested", extra={"detail": f"站点连通性测试完成：{ok_count}/{len(results)} 个可用", "total": len(results)})
     return {"total": len(results), "ok": ok_count, "results": results}
-
-
 @router.post("/api/sites/sync-moviepilot", response_model=MoviePilotSitesSynced)
 async def sync_sites_from_mp() -> dict[str, Any]:
     return await sync_sites_from_moviepilot()
-
-
 @router.post("/api/sites/sync-cookiecloud", response_model=CookieCloudSynced)
 async def sync_sites_from_cookiecloud() -> dict[str, Any]:
     with connect() as conn:

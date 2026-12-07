@@ -3,9 +3,7 @@ import { useState } from "preact/hooks";
 import { api, ApiError } from "../../api";
 import { useAction, useToast } from "../../hooks";
 import type { ProviderStatus } from "../../types";
-
 export { useAction };
-
 export function SectionHead({ title, children, actions }: { title: string; children?: ComponentChildren; actions?: ComponentChildren }) {
   return (
     <div class="section-head">
@@ -14,7 +12,6 @@ export function SectionHead({ title, children, actions }: { title: string; child
     </div>
   );
 }
-
 export function TextField({ label, value, onInput, placeholder, type = "text", hint, autocomplete = "off", inputMode, wide = false }: {
   label: string; value: string | number; onInput: (value: string) => void; placeholder?: string; type?: string; hint?: string; autocomplete?: string; inputMode?: "numeric" | "url" | "text"; wide?: boolean;
 }) {
@@ -26,7 +23,6 @@ export function TextField({ label, value, onInput, placeholder, type = "text", h
     </label>
   );
 }
-
 export function SecretField({ label, value, onInput, configured, cleared, onToggleClear, multiline = false, hint }: {
   label: string; value: string; onInput: (value: string) => void; configured: boolean; cleared: boolean; onToggleClear?: () => void; multiline?: boolean; hint?: string;
 }) {
@@ -50,7 +46,6 @@ export function SecretField({ label, value, onInput, configured, cleared, onTogg
     </label>
   );
 }
-
 export function CardHead({ id, title, step, icon, note, children }: { id: string; title: string; step?: number; icon?: string; note?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <header class="setting-card-head">
@@ -62,7 +57,6 @@ export function CardHead({ id, title, step, icon, note, children }: { id: string
     </header>
   );
 }
-
 export function DirtyNote({ dirty, onReset }: { dirty: boolean; onReset: () => void }) {
   return (
     <>
@@ -72,7 +66,6 @@ export function DirtyNote({ dirty, onReset }: { dirty: boolean; onReset: () => v
     </>
   );
 }
-
 export function SwitchRow({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void }) {
   return (
     <label class="setting-row">
@@ -81,13 +74,11 @@ export function SwitchRow({ label, hint, checked, onChange }: { label: string; h
     </label>
   );
 }
-
 export function ProviderBadge({ status }: { status: ProviderStatus | undefined }) {
   if (!status) return <span class="badge st-unchecked">未检测</span>;
   if (status.ok) return <span class="badge st-in_library">连接正常</span>;
   return <span class={`badge ${status.configured === false ? "st-missing" : "st-issue"}`}>{status.configured === false ? "未配置" : "连接失败"}</span>;
 }
-
 export function useProviderTest() {
   const toast = useToast();
   const [results, setResults] = useState<Record<string, ProviderStatus>>({});

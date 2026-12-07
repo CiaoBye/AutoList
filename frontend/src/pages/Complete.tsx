@@ -6,10 +6,8 @@ import { EmptyState, ErrorNotice } from "../components/StateViews";
 import { useAction, useLoad, useToast } from "../hooks";
 import { href, type Route } from "../router";
 import type { CompletionAdded, CompletionCollections, CompletionPart, DirectorFilmography, DirectorMatch } from "../types";
-
 const STATE_LABEL: Record<CompletionPart["state"], string> = { owned: "已入馆", listed: "在片单里", missing: "缺", ignored: "已忽略", unreleased: "未上映" };
 const confirmAll = (title: string, count: number) => confirmDialog({ title: `下载缺的 ${count} 部？`, message: `${title}：加入“补全”片单并立即寻片，候选出来后仍由你在遴选里挑选、提交。`, confirmText: "开始寻片" });
-
 function PartRow({ part, busy, onAdd, onIgnore }: { part: { tmdb_id: number; title: string; year: number | null; state: CompletionPart["state"] }; busy: boolean; onAdd: (ids: number[]) => void; onIgnore: (id: number, ignored: boolean) => void }) {
   return (
     <li class={`part-row part-${part.state}`}>
@@ -24,14 +22,12 @@ function PartRow({ part, busy, onAdd, onIgnore }: { part: { tmdb_id: number; tit
     </li>
   );
 }
-
 function useCompletionActions(reload: () => Promise<unknown>) {
   const { busy, run } = useAction();
   const add = (ids: number[]) => void run(() => api<CompletionAdded>("/api/completion/add", { method: "POST", body: { tmdb_ids: ids.slice(0, 30) }, timeoutMs: 120000 }), (r) => `已加入“补全”片单并开始寻片（${r.added} 部），结果在遴选里挑选`, reload);
   const ignore = (id: number, ignored: boolean) => void run(() => api("/api/completion/ignore", { method: "POST", body: { tmdb_id: id, ignored } }), ignored ? "已忽略" : "已恢复", reload);
   return { busy, add, ignore };
 }
-
 function Collections() {
   const page = useLoad<CompletionCollections>((signal) => api<CompletionCollections>("/api/completion/collections", { signal }), [], (d) => (d && d.scanned < d.total ? 15000 : null), "completion:collections");
   const { busy, add, ignore } = useCompletionActions(page.reload);
@@ -61,7 +57,6 @@ function Collections() {
     </>
   );
 }
-
 function Directors() {
   const toast = useToast();
   const [query, setQuery] = useState("");
@@ -71,7 +66,6 @@ function Directors() {
   const [obscure, setObscure] = useState(false);
   const films = useLoad<DirectorFilmography | null>((signal) => (selected === null ? Promise.resolve(null) : api<DirectorFilmography>(`/api/completion/directors/${selected}?min_votes=${obscure ? 0 : 100}`, { signal })), [selected, obscure]);
   const { busy, add, ignore } = useCompletionActions(films.reload);
-
   const search = async (e: Event) => {
     e.preventDefault();
     if (!query.trim()) return;
@@ -80,7 +74,6 @@ function Directors() {
     catch (err) { toast.show(err instanceof ApiError ? err.message : "搜索失败"); }
     finally { setSearching(false); }
   };
-
   const data = films.data;
   const missing = data?.films.filter((f) => f.state === "missing") ?? [];
   return (
@@ -113,7 +106,6 @@ function Directors() {
     </>
   );
 }
-
 export function Complete({ route }: { route: Route }) {
   const tab = route.query.get("tab") === "director" ? "director" : "collection";
   return (

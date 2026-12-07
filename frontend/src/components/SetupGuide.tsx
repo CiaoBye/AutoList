@@ -2,7 +2,6 @@ import { api } from "../api";
 import { useLoad } from "../hooks";
 import { href } from "../router";
 import type { ConnectionStatus, Site } from "../types";
-
 export function SetupGuide({ onImport }: { onImport: () => void }) {
   const status = useLoad<ConnectionStatus>((signal) => api<ConnectionStatus>("/api/connection?force_refresh=true", { signal, timeoutMs: 20000 }), [], (d) => (d && !(d.providers.tmdb?.ok && d.providers.moviepilot?.ok) ? 8000 : null));
   const sites = useLoad<Site[]>((signal) => api<Site[]>("/api/sites", { signal }), [], undefined, "sites");

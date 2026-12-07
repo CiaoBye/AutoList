@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError } from "../api";
 import type { ImportPreview, PlaylistImported } from "../types";
-
 type Mode = "url" | "file" | "paste";
-
 const PRESETS: { name: string; url: string; limit: number; hint: string }[] = [
   { name: "IMDb 电影 Top 250", url: "https://www.themoviedb.org/list/10265", limit: 250, hint: "约 250 部" },
   { name: "AFI 百年百大电影（10 周年版）", url: "https://www.themoviedb.org/list/145406", limit: 100, hint: "100 部" },
@@ -12,19 +10,16 @@ const PRESETS: { name: string; url: string; limit: number; hint: string }[] = [
   { name: "Criterion Collection", url: "https://www.themoviedb.org/list/8551925", limit: 2000, hint: "标准收藏，约 1340 部" },
   { name: "1001 部必看电影", url: "https://www.themoviedb.org/list/8649029", limit: 2000, hint: "《1001 部你一生必看的电影》，历版合计约 1260 部" },
 ];
-
 const fileToBase64 = (file: File): Promise<string> => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
   reader.onerror = () => reject(new Error("文件读取失败"));
   reader.readAsDataURL(file);
 });
-
 const parseJson = (raw: string) => {
   try { return JSON.parse(raw); }
   catch (r) { throw new Error(`JSON 格式无效：${r instanceof Error ? r.message : ""}`); }
 };
-
 export function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported: (result: PlaylistImported) => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>("url");
@@ -37,9 +32,7 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
   useEffect(() => { if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal(); }, []);
-
   const buildPayload = async (): Promise<Record<string, unknown>> => {
     const payload: Record<string, unknown> = { name: name.trim() || null, limit: Math.min(10000, Math.max(1, Number(limit) || 5000)) };
     if (mode === "url") { if (!url.trim()) throw new Error("请输入片单网址"); payload.source_url = url.trim(); }
@@ -54,7 +47,6 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
     }
     return payload;
   };
-
   const act = async (kind: "preview" | "import") => {
     setBusy(true); setError(null);
     try {
@@ -64,7 +56,6 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
     } catch (r) { setError(r instanceof ApiError || r instanceof Error ? r.message : "导入失败"); }
     finally { setBusy(false); }
   };
-
   return (
     <dialog ref={dialogRef} class="dialog" aria-labelledby="import-title" onClose={onClose}>
       <form method="dialog" class="dialog-body" onSubmit={(e) => { e.preventDefault(); void act(preview ? "import" : "preview"); }}>
@@ -79,7 +70,6 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setPreview(null); setError(null); }}>{label}</button>
           ))}
         </div>
-
         {mode === "url" ? (
           <>
             <div class="import-presets" role="group" aria-label="常用榜单">
@@ -100,12 +90,10 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
             <label class="check"><input type="checkbox" checked={pastedCsv} onChange={(e) => { setPastedCsv((e.target as HTMLInputElement).checked); setPreview(null); }} /><span>内容是 CSV</span></label>
           </>
         ) : null}
-
         <div class="field-grid">
           <label class="field"><span>片单名称（可选）</span><input value={name} placeholder="留空使用来源名称" onInput={(e) => setName((e.target as HTMLInputElement).value)} /></label>
           <label class="field"><span>最多导入</span><input type="number" value={limit} onInput={(e) => setLimit((e.target as HTMLInputElement).value)} /></label>
         </div>
-
         {error ? <div class="notice notice-bad" role="alert">{error}</div> : null}
         {preview ? (
           <div class="panel" role="status">
@@ -114,7 +102,6 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
             <ol class="preview-list">{preview.sample.map((i) => <li key={i.rank_no}>{i.rank_no}. {i.chinese_title || i.original_title}{i.year ? ` (${i.year})` : ""}</li>)}</ol>
           </div>
         ) : null}
-
         <div class="settings-actions">
           <button class="btn btn-primary btn-large" type="submit" disabled={busy}>
             {preview ? (busy ? "导入中…" : `导入 ${preview.count} 部`) : (busy ? "读取中…" : "预览")}

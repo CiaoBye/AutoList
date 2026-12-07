@@ -1,16 +1,10 @@
 """Movie candidate parsing and deterministic AutoList policy evaluation."""
-
 from __future__ import annotations
-
 import re
 from functools import lru_cache
 from typing import Any
-
 from .util import to_int
-
 NESTED_QUANTIFIER = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]")
-
-
 def _has_uneven_alternation(rule: str) -> bool:
     stack: list[int] = []
     for index, char in enumerate(rule):
@@ -25,8 +19,6 @@ def _has_uneven_alternation(rule: str) -> bool:
                     if len({len(p) for p in parts}) > 1 or any(ch in p for p in parts for ch in (".", "[", "\\", "?")) or len({p.casefold() for p in parts}) < len(parts):
                         return True
     return False
-
-
 def _has_nested_quantifier(rule: str) -> bool:
     if re.search(r"[+*][+*{]", rule):
         return True
@@ -39,8 +31,6 @@ def _has_nested_quantifier(rule: str) -> bool:
             if re.search(r"[+*{]", inner) and rule[index + 1:index + 2] in ("*", "+", "{"):
                 return True
     return False
-
-
 BUILTIN_RELEASE_GROUP_RULES: tuple[tuple[str, str], ...] = (
     ("ADE", r"ADE"), ("FRDS", r"FRDS"), ("HDS", r"HDS(?:ky|TV|WEB|)"), ("HDS", r"AQLJ"),
     ("CHD", r"CHD(?:Bits|HKTV|TV|WEB|)"), ("CHD", r"StBOX|OneHD|Lee|xiaopie"), ("CMCT", r"CMCT(?:V|)"),
@@ -92,21 +82,13 @@ DEFAULT_POLICY: dict[str, Any] = {
     "candidate_limit": 6,
 }
 _BLOCKED_OVERRIDE_MARKERS = ("片名不匹配", "IMDb 编号不匹配", "0 人做种", "已被站点删除", "冒用组名", "不高于现有")
-
-
 @lru_cache(maxsize=256)
 def _exclusion_overridable_str(text: str) -> bool:
     return bool(text) and not any(m in text for m in _BLOCKED_OVERRIDE_MARKERS)
-
-
 def exclusion_overridable(reason: Any) -> bool:
     return bool(reason) and _exclusion_overridable_str(reason if type(reason) is str else str(reason))
-
-
 def short_exclusion_reason(reason: Any) -> str:
     return str(reason or "").strip().replace("WEB-DL / WEBDL", "WEB-DL").removesuffix(" 不在电影策略范围") or "不符合入馆标准"
-
-
 def normalized_policy(value: Any) -> dict[str, Any]:
     source = value if isinstance(value, dict) else {}
     profiles = source.get("profiles") if isinstance(source.get("profiles"), list) else DEFAULT_POLICY["profiles"]
@@ -132,8 +114,6 @@ def normalized_policy(value: Any) -> dict[str, Any]:
         "custom_release_groups": merge_custom_rules(source.get("custom_release_groups", [])),
         "candidate_limit": max(1, min(to_int(source.get("candidate_limit"), 6), 20)),
     }
-
-
 def merge_custom_rules(values: Any) -> list[str]:
     if isinstance(values, str):
         values = values.splitlines()
@@ -158,8 +138,6 @@ def merge_custom_rules(values: Any) -> list[str]:
         seen.add(key)
         result.append(rule)
     return result[:300]
-
-
 def release_group_catalog(policy: dict[str, Any]) -> dict[str, Any]:
     custom = merge_custom_rules(policy.get("custom_release_groups", []))
     return {
@@ -167,13 +145,9 @@ def release_group_catalog(policy: dict[str, Any]) -> dict[str, Any]:
         "merged_count": len(BUILTIN_RELEASE_GROUP_RULES) + len(custom),
         "builtin_names": list(dict.fromkeys(n for n, _ in BUILTIN_RELEASE_GROUP_RULES)), "custom_rules": custom,
     }
-
-
 _AT_SITE_RE = re.compile(r"@[A-Za-z0-9._-]+")
 _LEFT_BOUND, _RIGHT_BOUND = r"(?<=[\-@\[￡【&._\s])", r"(?=$|[@.\s\]\[】&/_-])"
 _DELIM_TO_SPACE = str.maketrans({ch: " " for ch in "-@[￡【&._\t\r\n]/】"})
-
-
 def _expand_group_pattern(pat: str) -> list[str]:
     parts, depth, cur = [], 0, []
     for ch in pat:
@@ -194,8 +168,6 @@ def _expand_group_pattern(pat: str) -> list[str]:
         if depth == 0:
             return [pat[:idx] + m + r for m in _expand_group_pattern(pat[idx + 3:j]) for r in _expand_group_pattern(pat[j + 1:])]
     return [pat]
-
-
 _GROUP_EXACT_MAP: dict[str, tuple[int, str]] = {}
 _multi_acc: list[tuple[int, str, str]] = []
 _delim_set = set("-@[￡【&._ \t\r\n]/】")
@@ -209,8 +181,6 @@ for _rank, (_gname, _gpat) in enumerate(BUILTIN_RELEASE_GROUP_RULES):
             _GROUP_EXACT_MAP.setdefault(_form.lower(), (_rank, _up))
 _GROUP_MULTI_TOKENS = tuple(_multi_acc)
 _CUSTOM_GROUP_CACHE: dict[tuple[str, ...], re.Pattern[str] | None] = {}
-
-
 def _compiled_custom_group(rules: tuple[str, ...]) -> re.Pattern[str] | None:
     if not rules:
         return None
@@ -221,8 +191,6 @@ def _compiled_custom_group(rules: tuple[str, ...]) -> re.Pattern[str] | None:
         _CUSTOM_GROUP_CACHE.clear()
     _CUSTOM_GROUP_CACHE[rules] = pat
     return pat
-
-
 def match_release_group(title: str, policy: dict[str, Any], _custom_re: re.Pattern[str] | None = None, _has_custom: bool | None = None) -> str | None:
     cleaned = _AT_SITE_RE.sub(" ", title) if "@" in title else title
     lower, best_rank, best_name, gmap = cleaned.lower(), 10**9, None, _GROUP_EXACT_MAP
@@ -246,8 +214,6 @@ def match_release_group(title: str, policy: dict[str, Any], _custom_re: re.Patte
         if best_match is not None:
             return str(best_match.group(0)).upper()
     return None
-
-
 MULTI_RESOLUTION = re.compile(r"(?<![0-9])(2160|1440|1080|720|576|480)[PI](?![0-9A-Z])", re.I)
 _RE_4K = re.compile(r"(?:^|\W)4K(?:$|\W)")
 _RE_AVC = re.compile(r"(?:^|[ ._-])AVC(?:$|[ ._-])")
@@ -272,24 +238,18 @@ _ALL_HARD_DEFAULT_RE = re.compile(
 )
 _ALL_HARD_REASONS = tuple(r for _, r, _ in _HARD_CHECKS)
 _ALL_HARD_IDS = frozenset(i["id"] for i in DEFAULT_HARD_EXCLUSIONS)
-
-
 def parse_resolution(upper: str) -> str:
     if "2160P" in upper or ("4K" in upper and _RE_4K.search(upper)):
         return "2160p"
     if "1080P" in upper or "1080I" in upper:
         return "1080p"
     return "720p" if "720P" in upper else "其他"
-
-
 def parse_codec(upper: str) -> str:
     if "X265" in upper or "H.265" in upper or "H265" in upper or "HEVC" in upper:
         return "x265"
     if "X264" in upper or "H.264" in upper or "H264" in upper or ("AVC" in upper and _RE_AVC.search(upper)):
         return "x264"
     return "其他"
-
-
 def parse_source(upper: str) -> str:
     if "REMUX" in upper:
         return "REMUX"
@@ -299,8 +259,6 @@ def parse_source(upper: str) -> str:
         if _RE_WEBRIP.search(upper):
             return "WEBRIP"
     return "BLURAY" if ("BLURAY" in upper or "BLU-RAY" in upper or "BDRIP" in upper) else "其他"
-
-
 def _hard_exclusion_upper(upper: str, enabled: frozenset[str]) -> str | None:
     if enabled == _ALL_HARD_IDS:
         if ("DIY" in upper or "REMUX" in upper or "WEB" in upper or "BDMV" in upper or "ISO" in upper or "COMPLETE" in upper or "FULL" in upper):
@@ -318,15 +276,10 @@ def _hard_exclusion_upper(upper: str, enabled: frozenset[str]) -> str | None:
     ):
         return "检测到 AVC / MPEG-2 完整蓝光原盘结构"
     return None
-
-
 def hard_exclusion_reason(title: str, policy: dict[str, Any]) -> str | None:
     return _hard_exclusion_upper(title.upper(), frozenset(i["id"] for i in policy.get("hard_exclusions", []) if i.get("enabled")))
-
-
 class _CompiledPolicy:
     __slots__ = ("policy", "enabled_exclusions", "profile_map", "res_rank", "custom_re", "has_custom")
-
     def __init__(self, policy: dict[str, Any]) -> None:
         self.policy = policy
         self.enabled_exclusions = frozenset(i["id"] for i in policy["hard_exclusions"] if i.get("enabled"))
@@ -340,12 +293,8 @@ class _CompiledPolicy:
         self.res_rank = {res: idx for idx, res in enumerate(policy["resolution_order"])}
         custom = tuple(policy["custom_release_groups"])
         self.has_custom, self.custom_re = bool(custom), _compiled_custom_group(custom) if custom else None
-
-
 _DEFAULT_COMPILED = _CompiledPolicy(normalized_policy(DEFAULT_POLICY))
 _POLICY_CACHE: dict[str, _CompiledPolicy] = {}
-
-
 def _compile_policy(policy_value: Any) -> _CompiledPolicy:
     if policy_value is DEFAULT_POLICY or policy_value is None:
         return _DEFAULT_COMPILED
@@ -360,8 +309,6 @@ def _compile_policy(policy_value: Any) -> _CompiledPolicy:
         _POLICY_CACHE.clear()
     _POLICY_CACHE[key] = compiled
     return compiled
-
-
 def analyze(title: str, index: int, policy_value: Any, torrent: dict[str, Any] | None = None) -> dict[str, Any]:
     cp, upper = _compile_policy(policy_value), title.upper()
     resolution, codec, source = parse_resolution(upper), parse_codec(upper), parse_source(upper)

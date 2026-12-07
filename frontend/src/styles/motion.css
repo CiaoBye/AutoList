@@ -1,459 +1,123 @@
-/*
- * 动效：统一的缓动与时长（tokens.css）。
- * 共用的骨架（页面转场、海报展开成详情、主题铺开、数字滚动、滚动进场、进度光泽、徽标翻面）对四套主题都一样；
- * 每套主题自己的“动作”由变量挑选关键帧：--enter-anim（页面与卡片进场）、--stamp-anim（入馆徽标与印章）。
- * 全部放在“未开启减少动态效果”的条件里；开启后页面保持静态，状态变化即时呈现。
- * 页面级转场由 transition.ts 触发 View Transitions，并在 html 上写 data-vt（page / film / theme）区分种类。
- */
-
-/* 统计数字的计数器值：注册成整数才能从 0 平滑滚到目标值。 */
-@property --n {
-  syntax: "<integer>";
-  inherits: false;
-  initial-value: 0;
-}
-
+@property --n { syntax: "<integer>"; inherits: false; initial-value: 0; }
 @keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
+  from { opacity: 0; transform: translateY(8px); }
 }
-
-/* 宣纸朱砂：像墨在纸上晕开，从模糊到清楚。 */
 @keyframes ink-in {
-  from {
-    opacity: 0;
-    filter: blur(4px);
-    transform: translateY(6px);
-  }
+  from { opacity: 0; filter: blur(4px); transform: translateY(6px); }
 }
-
-/* 宣纸朱砂：盖章，先悬在纸上方，压下去略微回弹。不写终点帧，落回元素自己的倾斜角。 */
 @keyframes stamp-in {
-  0% {
-    opacity: 0;
-    transform: scale(1.8) rotate(-14deg);
-  }
-
-  55% {
-    opacity: 1;
-    transform: scale(0.9) rotate(-3deg);
-  }
-
-  78% {
-    transform: scale(1.05) rotate(-5deg);
-  }
+  0% { opacity: 0; transform: scale(1.8) rotate(-14deg); }
+  55% { opacity: 1; transform: scale(0.9) rotate(-3deg); }
+  78% { transform: scale(1.05) rotate(-5deg); }
 }
-
-/* 青绿山水：卷轴从中间向两边展开。 */
 @keyframes unroll {
-  from {
-    opacity: 0.3;
-    clip-path: inset(0 50% 0 50%);
-  }
+  from { opacity: 0.3; clip-path: inset(0 50% 0 50%); }
 }
-
-/* 青绿山水：签条挂上去，左右摆一下停住。 */
 @keyframes tag-in {
-  0% {
-    opacity: 0;
-    transform: translateX(-10px) rotate(-14deg);
-  }
-
-  60% {
-    opacity: 1;
-    transform: translateX(2px) rotate(4deg);
-  }
-
-  80% {
-    transform: rotate(-1deg);
-  }
+  0% { opacity: 0; transform: translateX(-10px) rotate(-14deg); }
+  60% { opacity: 1; transform: translateX(2px) rotate(4deg); }
+  80% { transform: rotate(-1deg); }
 }
-
-/* 玄漆描金：像漆面映到光，先亮一下再沉回去。 */
 @keyframes gilt-in {
-  0% {
-    opacity: 0;
-    filter: brightness(1.8);
-    transform: scale(1.02);
-  }
-
-  50% {
-    opacity: 1;
-    filter: brightness(1.35);
-  }
+  0% { opacity: 0; filter: brightness(1.8); transform: scale(1.02); }
+  50% { opacity: 1; filter: brightness(1.35); }
 }
-
-/* 暗房红灯：相纸显影，从一片暗红里慢慢显出画面。 */
 @keyframes develop-in {
-  from {
-    opacity: 0.2;
-    filter: brightness(0.3) sepia(1) saturate(4) hue-rotate(-30deg);
-  }
+  from { opacity: 0.2; filter: brightness(0.3) sepia(1) saturate(4) hue-rotate(-30deg); }
 }
-
-/* 暗房红灯：安全灯缓慢呼吸。 */
 @keyframes safelight {
-  50% {
-    opacity: 0.55;
-  }
+  50% { opacity: 0.55; }
 }
-
-/* 徽标翻面：状态变化时新徽标从下往上翻过来。 */
 @keyframes badge-flip {
-  from {
-    opacity: 0;
-    transform: perspective(240px) rotateX(-80deg);
-  }
+  from { opacity: 0; transform: perspective(240px) rotateX(-80deg); }
 }
-
-/* 长列表滚动进场。 */
 @keyframes reveal-up {
-  from {
-    opacity: 0;
-    transform: translateY(24px) scale(0.97);
-  }
+  from { opacity: 0; transform: translateY(24px) scale(0.97); }
 }
-
 @keyframes fade-out {
-  to {
-    opacity: 0;
-  }
+  to { opacity: 0; }
 }
-
 @keyframes count-up {
-  from {
-    --n: 0;
-  }
+  from { --n: 0; }
 }
-
-/* 主题切换：新主题从被点的按钮处以圆形铺满整页。 */
 @keyframes theme-reveal {
-  from {
-    clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 0));
-  }
-
-  to {
-    clip-path: circle(150vmax at var(--vt-x, 50%) var(--vt-y, 0));
-  }
+  from { clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 0)); }
+  to { clip-path: circle(150vmax at var(--vt-x, 50%) var(--vt-y, 0)); }
 }
-
-/* 进行中的进度条上流过的一道光。 */
 @keyframes sheen {
-  from {
-    background-position: -100% 0;
-  }
-
-  to {
-    background-position: 200% 0;
-  }
+  from { background-position: -100% 0; }
+  to { background-position: 200% 0; }
 }
-
 @keyframes fade-in {
-  from {
-    opacity: 0;
-  }
+  from { opacity: 0; }
 }
-
 @keyframes slide-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(28px);
-  }
+  from { opacity: 0; transform: translateX(28px); }
 }
-
 @keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
 }
-
 @keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -8px);
-  }
+  from { opacity: 0; transform: translate(-50%, -8px); }
 }
-
 @keyframes grow-x {
-  from {
-    transform: scaleX(0);
-  }
+  from { transform: scaleX(0); }
 }
-
 @keyframes pulse-dot {
-  50% {
-    opacity: 0.35;
-  }
+  50% { opacity: 0.35; }
 }
-
 @media (prefers-reduced-motion: no-preference) {
-  /* 控件：颜色、边框与按下反馈。 */
-  .btn,
-  .chip,
-  .nav-link,
-  .nav-status,
-  .nav-btn,
-  .pill,
-  .tab-link,
-  .settings-nav-link,
-  .rule-tag,
-  .segmented button {
-    transition:
-      background-color var(--dur-1) var(--ease),
-      color var(--dur-1) var(--ease),
-      border-color var(--dur-1) var(--ease),
-      box-shadow var(--dur-1) var(--ease),
-      transform var(--dur-1) var(--ease);
-  }
-
-  .btn:active:not(:disabled),
-  .chip:active {
-    transform: scale(0.97);
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    box-shadow: 0 4px 12px rgba(154, 52, 18, 0.28);
-  }
-
-  input,
-  select,
-  textarea {
-    transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
-  }
-
-  /* 页面进场：切换页面或设置分区时整体轻轻上浮淡入。 */
-  .page:not(:has(.settings-form)),
-  .settings-form {
-    /* 只在开始前套用起始帧：结束后不保留 transform，否则它会成为内部 position: fixed 元素（如待入馆清单）的定位参照。 */
-    animation: var(--enter-anim) var(--dur-3) var(--ease) backwards;
-  }
-
-  /* 待办出现或消失时，进度卡与待决定卡之间的列宽平滑变化。 */
-  .home-top {
-    transition: grid-template-columns var(--dur-3) var(--ease);
-  }
-
-  /* 卡片与列表：自上而下依次淡入（最多错开 12 项）。 */
-  .home-top > *,
-  .shelf,
-  .tasks,
-  .overview-card,
-  .setting-card,
-  .service-list,
-  .site-table-card,
-  .download-list {
-    animation: var(--enter-anim) var(--dur-3) var(--ease) both;
-  }
-
-  .home-top > :nth-child(2),
-  .shelf:nth-of-type(1) {
-    animation-delay: 30ms;
-  }
-
-  .shelf + .shelf {
-    animation-delay: 60ms;
-  }
-
-  .shelf-row > .film-card,
-  .film-wall > .film-card,
-  .pick-list > *,
-  .download-list > li,
-  .stat-tiles > li {
-    animation: rise-in var(--dur-3) var(--ease) both;
-  }
-
-  .shelf-row > :nth-child(1), .film-wall > :nth-child(1), .pick-list > :nth-child(1), .download-list > :nth-child(1), .stat-tiles > :nth-child(1) { animation-delay: 0ms; }
-  .shelf-row > :nth-child(2), .film-wall > :nth-child(2), .pick-list > :nth-child(2), .download-list > :nth-child(2), .stat-tiles > :nth-child(2) { animation-delay: 16ms; }
-  .shelf-row > :nth-child(3), .film-wall > :nth-child(3), .pick-list > :nth-child(3), .download-list > :nth-child(3), .stat-tiles > :nth-child(3) { animation-delay: 32ms; }
-  .shelf-row > :nth-child(4), .film-wall > :nth-child(4), .pick-list > :nth-child(4), .download-list > :nth-child(4), .stat-tiles > :nth-child(4) { animation-delay: 48ms; }
+  .btn, .chip, .nav-link, .nav-status, .nav-btn, .tab-link, .settings-nav-link, .rule-tag, .segmented button { transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
+  .btn:active:not(:disabled), .chip:active { transform: scale(0.97); }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 4px 12px rgba(154, 52, 18, 0.28); }
+  input, select, textarea { transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
+  .page:not(:has(.settings-form)), .settings-form { animation: var(--enter-anim) var(--dur-3) var(--ease) backwards; }
+  .home-top { transition: grid-template-columns var(--dur-3) var(--ease); }
+  .home-top > *, .shelf, .tasks, .overview-card, .setting-card, .service-list, .site-table-card, .download-list { animation: var(--enter-anim) var(--dur-3) var(--ease) both; }
+  .home-top > :nth-child(2), .shelf:nth-of-type(1) { animation-delay: 30ms; }
+  .shelf + .shelf { animation-delay: 60ms; }
+  .shelf-row > .film-card, .film-wall > .film-card, .pick-list > *, .download-list > li { animation: rise-in var(--dur-3) var(--ease) both; }
+  .shelf-row > :nth-child(1), .film-wall > :nth-child(1), .pick-list > :nth-child(1), .download-list > :nth-child(1) { animation-delay: 0ms; }
+  .shelf-row > :nth-child(2), .film-wall > :nth-child(2), .pick-list > :nth-child(2), .download-list > :nth-child(2) { animation-delay: 16ms; }
+  .shelf-row > :nth-child(3), .film-wall > :nth-child(3), .pick-list > :nth-child(3), .download-list > :nth-child(3) { animation-delay: 32ms; }
+  .shelf-row > :nth-child(4), .film-wall > :nth-child(4), .pick-list > :nth-child(4), .download-list > :nth-child(4) { animation-delay: 48ms; }
   .shelf-row > :nth-child(5), .film-wall > :nth-child(5), .pick-list > :nth-child(5), .download-list > :nth-child(5) { animation-delay: 64ms; }
   .shelf-row > :nth-child(6), .film-wall > :nth-child(6), .pick-list > :nth-child(6), .download-list > :nth-child(6) { animation-delay: 80ms; }
   .shelf-row > :nth-child(7), .film-wall > :nth-child(7), .pick-list > :nth-child(7), .download-list > :nth-child(7) { animation-delay: 96ms; }
-  .shelf-row > :nth-child(8), .film-wall > :nth-child(8), .pick-list > :nth-child(8), .download-list > :nth-child(8) { animation-delay: 112ms; }
-  .shelf-row > :nth-child(n + 9), .film-wall > :nth-child(n + 9), .pick-list > :nth-child(n + 9), .download-list > :nth-child(n + 9) { animation-delay: 112ms; }
-
-  /* 首屏之后的海报、候选与下载：滚动到视口时才进场（支持滚动驱动动画的浏览器）。 */
+  .shelf-row > :nth-child(8), .film-wall > :nth-child(8), .pick-list > :nth-child(8), .download-list > :nth-child(8), .shelf-row > :nth-child(n + 9), .film-wall > :nth-child(n + 9), .pick-list > :nth-child(n + 9), .download-list > :nth-child(n + 9) { animation-delay: 112ms; }
   @supports (animation-timeline: view()) {
-    .film-wall > .film-card:nth-child(n + 13),
-    .pick-list > :nth-child(n + 9),
-    .download-list > li:nth-child(n + 9) {
-      animation: reveal-up linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 70%;
-    }
+    .film-wall > .film-card:nth-child(n + 13), .pick-list > :nth-child(n + 9), .download-list > li:nth-child(n + 9) { animation: reveal-up linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
   }
-
-  /* 统计数字从 0 滚到目标值。 */
-  .count-up {
-    animation: count-up var(--dur-4) var(--ease) both;
-  }
-
-  /* 状态徽标：状态变化时翻面；入馆用主题的盖章动作（宣纸朱砂是盖章，其他主题暂为翻面）。 */
-  .badge,
-  .poster-state {
-    animation: badge-flip var(--dur-2) var(--ease) both;
-  }
-
-  .badge.st-in_library {
-    animation: var(--stamp-anim) var(--dur-3) var(--ease) both;
-  }
-
-  /* 页面标题后的印章：页面进场后再落下来；暗房的安全灯之后一直缓慢呼吸。 */
-  .page-head h1::after {
-    animation:
-      var(--stamp-anim) var(--dur-3) var(--ease) 160ms both,
-      var(--title-seal-idle) 2.8s ease-in-out var(--dur-4) infinite;
-  }
-
-  /* 海报：悬停轻轻抬起，图片淡入。 */
-  .poster {
-    transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
-  }
-
-  .poster img {
-    transition: opacity var(--dur-3) var(--ease), filter var(--dur-2) var(--ease);
-  }
-
-  /* 暗房红灯：海报加载出来时显影（从 --poster-develop 的暗红慢慢过渡到原色）。 */
-  .poster.is-loaded:not(.is-muted) img {
-    transition: opacity var(--dur-3) var(--ease), filter var(--dur-4) var(--ease);
-  }
-
-  /* 玄漆描金：悬停时一道金光从右向左扫过海报；移开后直接复位，不反扫。 */
-  .film-card:hover .poster::before,
-  .film-card:focus-visible .poster::before {
-    background-position: -50% 0;
-    transition: background-position var(--dur-4) var(--ease);
-  }
-
-  .film-card:hover .poster,
-  .film-card:focus-visible .poster {
-    transform: translateY(-3px);
-    box-shadow: var(--poster-shadow), var(--shadow-lift);
-  }
-
-  /* 进度：进度条从左向右展开，任务进度与下载进度的变化平滑过渡。 */
-  .stack-bar > span {
-    transform-origin: left center;
-    animation: grow-x var(--dur-4) var(--ease) both;
-  }
-
-  .task-bar > span,
-  .transfer-bar > span {
-    transition: width var(--dur-3) var(--ease);
-  }
-
-  /* 正在进行的进度：寻片任务与下载中的条上流过一道光。 */
-  .task-bar > span,
-  .download-row.is-ok .transfer-bar > span {
-    background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 55%, transparent), transparent);
-    background-repeat: no-repeat;
-    background-size: 50% 100%;
-    animation: sheen 2.4s linear infinite;
-  }
-
-  .nav-status.is-busy .dot,
-  .badge.st-searching .dot,
-  .badge.st-downloading .dot {
-    animation: pulse-dot 1.6s ease-in-out infinite;
-  }
-
-  /* 浮层：抽屉从右侧滑入，对话框与提示轻轻弹出。 */
-  .drawer-backdrop,
-  .dialog::backdrop {
-    animation: fade-in var(--dur-2) var(--ease) both;
-  }
-
-  .drawer {
-    animation: slide-in-right var(--dur-3) var(--ease) both;
-  }
-
-  /* 站点编辑与影片详情是居中的弹窗，不是侧滑抽屉。 */
-  .drawer.drawer-site,
-  .drawer.drawer-film {
-    animation: pop-in var(--dur-2) var(--ease) both;
-  }
-
-  .dialog[open] {
-    animation: pop-in var(--dur-2) var(--ease) both;
-  }
-
-  .toast {
-    animation: toast-in var(--dur-2) var(--ease) both;
-  }
-
-  /* 展开的筛选与折叠面板内容淡入。 */
-  details[open] > :not(summary) {
-    animation: fade-in var(--dur-2) var(--ease) both;
-  }
-
-  /* —— 页面级转场（View Transitions）—— */
-
-  /* 换页面：旧页面在上层淡出，新页面在下面按主题的进场动作出现（新页面自己的进场动效负责）。 */
-  ::view-transition-old(root) {
-    z-index: 1;
-    animation: fade-out var(--dur-2) var(--ease) both;
-  }
-
-  ::view-transition-new(root) {
-    animation: none;
-  }
-
-  /* 影片详情从被点的海报处展开，关闭时缩回原处。 */
-  .drawer.drawer-film {
-    view-transition-name: film-focus;
-  }
-
-  ::view-transition-group(film-focus) {
-    z-index: 2;
-    animation-duration: var(--dur-3);
-    animation-timing-function: var(--ease);
-  }
-
-  ::view-transition-old(film-focus),
-  ::view-transition-new(film-focus) {
-    height: 100%;
-    animation-duration: var(--dur-3);
-    animation-timing-function: var(--ease);
-  }
-
-  /* 海报被拉伸到弹窗大小时会糊：旧帧尽快淡掉，只留下展开的轮廓。 */
-  ::view-transition-old(film-focus) {
-    animation-duration: var(--dur-1);
-  }
-
-  /* 没有对应海报（比如从别处直接打开）时，详情弹窗照常轻轻弹出。 */
-  ::view-transition-new(film-focus):only-child {
-    animation: pop-in var(--dur-2) var(--ease) both;
-  }
-
-  ::view-transition-old(film-focus):only-child {
-    animation: fade-out var(--dur-2) var(--ease) both;
-  }
-
-  :root[data-vt="film"]::view-transition-old(root) {
-    animation-duration: var(--dur-3);
-  }
-
-  /* 换主题：旧主题静止不动，新主题从按钮处圆形铺开。 */
-  :root[data-vt="theme"]::view-transition-old(root) {
-    z-index: auto;
-    animation: none;
-  }
-
-  :root[data-vt="theme"]::view-transition-new(root) {
-    animation: theme-reveal var(--dur-4) var(--ease) both;
-  }
-}
-
-/* 支持 View Transitions 时，影片详情的出现由上面的海报展开负责，弹窗本身不再弹一次。 */
-@media (prefers-reduced-motion: no-preference) {
+  .count-up { animation: count-up var(--dur-4) var(--ease) both; }
+  .badge, .poster-state { animation: badge-flip var(--dur-2) var(--ease) both; }
+  .badge.st-in_library { animation: var(--stamp-anim) var(--dur-3) var(--ease) both; }
+  .page-head h1::after { animation: var(--stamp-anim) var(--dur-3) var(--ease) 160ms both, var(--title-seal-idle) 2.8s ease-in-out var(--dur-4) infinite; }
+  .poster { transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease); }
+  .poster img { transition: opacity var(--dur-3) var(--ease), filter var(--dur-2) var(--ease); }
+  .poster.is-loaded:not(.is-muted) img { transition: opacity var(--dur-3) var(--ease), filter var(--dur-4) var(--ease); }
+  .film-card:hover .poster::before, .film-card:focus-visible .poster::before { background-position: -50% 0; transition: background-position var(--dur-4) var(--ease); }
+  .film-card:hover .poster, .film-card:focus-visible .poster { transform: translateY(-3px); box-shadow: var(--poster-shadow), var(--shadow-lift); }
+  .stack-bar > span { transform-origin: left center; animation: grow-x var(--dur-4) var(--ease) both; }
+  .task-bar > span, .transfer-bar > span { transition: width var(--dur-3) var(--ease); }
+  .task-bar > span, .download-row.is-ok .transfer-bar > span { background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 55%, transparent), transparent); background-repeat: no-repeat; background-size: 50% 100%; animation: sheen 2.4s linear infinite; }
+  .nav-status.is-busy .dot, .badge.st-searching .dot, .badge.st-downloading .dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+  .drawer-backdrop, .dialog::backdrop { animation: fade-in var(--dur-2) var(--ease) both; }
+  .drawer { animation: slide-in-right var(--dur-3) var(--ease) both; }
+  .drawer.drawer-site, .drawer.drawer-film, .dialog[open] { animation: pop-in var(--dur-2) var(--ease) both; }
+  .toast { animation: toast-in var(--dur-2) var(--ease) both; }
+  details[open] > :not(summary) { animation: fade-in var(--dur-2) var(--ease) both; }
+  ::view-transition-old(root) { z-index: 1; animation: fade-out var(--dur-2) var(--ease) both; }
+  ::view-transition-new(root) { animation: none; }
+  .drawer.drawer-film { view-transition-name: film-focus; }
+  ::view-transition-group(film-focus) { z-index: 2; animation-duration: var(--dur-3); animation-timing-function: var(--ease); }
+  ::view-transition-old(film-focus), ::view-transition-new(film-focus) { height: 100%; animation-duration: var(--dur-3); animation-timing-function: var(--ease); }
+  ::view-transition-old(film-focus) { animation-duration: var(--dur-1); }
+  ::view-transition-new(film-focus):only-child { animation: pop-in var(--dur-2) var(--ease) both; }
+  ::view-transition-old(film-focus):only-child { animation: fade-out var(--dur-2) var(--ease) both; }
+  :root[data-vt="film"]::view-transition-old(root) { animation-duration: var(--dur-3); }
+  :root[data-vt="theme"]::view-transition-old(root) { z-index: auto; animation: none; }
+  :root[data-vt="theme"]::view-transition-new(root) { animation: theme-reveal var(--dur-4) var(--ease) both; }
   @supports (view-transition-name: none) {
-    .drawer.drawer-film {
-      animation: none;
-    }
+    .drawer.drawer-film { animation: none; }
   }
 }

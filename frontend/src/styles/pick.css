@@ -1,217 +1,37 @@
-/* 挑选台与待入馆清单托盘。 */
-
-.pick-searching {
-  justify-content: space-between;
-  margin-bottom: var(--space-4);
-}
-
-.pick-result {
-  margin-top: var(--space-5);
-}
-
-.pick-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.pick-group {
-  display: grid;
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-  gap: var(--space-5);
-  padding: var(--space-4) var(--space-5);
-}
-
-/* 左栏：影片信息，下面是清除其余候选等操作。 */
-.pick-side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.pick-side .candidate-tools {
-  justify-content: flex-start;
-}
-
-.pick-film {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.pick-film:hover {
-  color: var(--ink);
-}
-
-.pick-poster .poster {
-  padding: var(--space-2);
-  border-radius: var(--radius-s);
-}
-
-.pick-poster .poster-title {
-  font-size: var(--fs-xs);
-}
-
-.pick-film-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.pick-film-text strong {
-  font-size: var(--fs-l);
-  line-height: 1.3;
-}
-
-.pick-rank {
-  font-size: var(--fs-xs);
-}
-
-.pick-film-sub {
-  font-size: var(--fs-s);
-}
-
-.pick-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.pick-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-/* 待入馆清单：吸在页面底部的一张卡片，滚到它时停住；展开清单时在卡片里滚动。 */
-.tray {
-  position: sticky;
-  bottom: var(--space-4);
-  z-index: 5;
-  margin-top: var(--space-5);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-l);
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-pop);
-}
-
-.tray-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-4);
-  padding: var(--space-3) var(--space-4);
-}
-
-.tray-summary {
-  display: flex;
-  flex: 1 1 280px;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.tray-summary span {
-  color: var(--muted);
-  font-size: var(--fs-s);
-}
-
-.tray-list {
-  max-height: 40vh;
-  margin: 0;
-  overflow-y: auto;
-  padding: var(--space-2) var(--space-4) 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-.tray-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.tray-item-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.tray-item-text span {
-  color: var(--muted);
-  font-size: var(--fs-s);
-}
-
+.pick-searching { justify-content: space-between; margin-bottom: var(--space-4); }
+.pick-result { margin-top: var(--space-5); }
+.pick-list { display: flex; flex-direction: column; gap: var(--space-3); }
+.pick-group { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) var(--space-5); }
+.pick-side { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.pick-side .candidate-tools { justify-content: flex-start; }
+.pick-film { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--space-3); align-items: start; color: var(--ink); text-decoration: none; }
+.pick-film:hover { color: var(--ink); }
+.pick-poster .poster { padding: var(--space-2); border-radius: var(--radius-s); }
+.pick-poster .poster-title { font-size: var(--fs-xs); }
+.pick-film-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.pick-film-text strong { font-size: var(--fs-l); line-height: 1.3; }
+.pick-rank { font-size: var(--fs-xs); }
+.pick-film-sub { font-size: var(--fs-s); }
+.pick-badges { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pick-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tray { position: sticky; bottom: var(--space-4); z-index: 5; margin-top: var(--space-5); border: 1px solid var(--line-strong); border-radius: var(--radius-l); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); }
+.tray-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-3) var(--space-4); }
+.tray-summary { display: flex; flex: 1 1 280px; flex-direction: column; gap: 2px; min-width: 0; }
+.tray-summary span { color: var(--muted); font-size: var(--fs-s); }
+.tray-list { max-height: 40vh; margin: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) 0; border-top: 1px solid var(--line); list-style: none; }
+.tray-list li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.tray-item-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.tray-item-text span { color: var(--muted); font-size: var(--fs-s); }
 @media (max-width: 900px) {
-  .pick-group {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-    padding: var(--space-4);
-  }
-
-  .tray {
-    bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + var(--space-2));
-  }
-
-  .tray-bar {
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3);
-  }
-
-  .tray-summary {
-    flex-basis: 100%;
-  }
-
-  .tray-summary span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tray-bar .btn-large {
-    flex: 1 1 auto;
-    min-height: var(--control-h);
-  }
+  .pick-group { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); }
+  .tray { bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + var(--space-2)); }
+  .tray-bar { gap: var(--space-2) var(--space-3); padding: var(--space-3); }
+  .tray-summary { flex-basis: 100%; }
+  .tray-summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tray-bar .btn-large { flex: 1 1 auto; min-height: var(--control-h); }
 }
-
-/* 从别的页面回来时滚到最近选定的影片，留出顶栏的高度。 */
-.pick-group {
-  scroll-margin-top: calc(var(--nav-height) + var(--space-4));
-}
-
-/* 候选列表最上面的“原来的”：现有版本或原来的下载，用琥珀色底单独标出。 */
-.current-row {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px dashed var(--st-candidates-fg);
-  border-radius: var(--radius-m);
-  background: var(--st-candidates-bg);
-  font-size: var(--fs-s);
-}
-
-.current-tag {
-  color: var(--st-candidates-fg);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-}
-
-.current-name {
-  overflow-wrap: anywhere;
-  font-size: var(--fs-m);
-}
-
-.current-meta {
-  color: var(--muted);
-}
+.pick-group { scroll-margin-top: calc(var(--nav-height) + var(--space-4)); }
+.current-row { display: grid; gap: 2px; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px dashed var(--st-candidates-fg); border-radius: var(--radius-m); background: var(--st-candidates-bg); font-size: var(--fs-s); }
+.current-tag { color: var(--st-candidates-fg); font-size: var(--fs-xs); font-weight: 700; }
+.current-name { overflow-wrap: anywhere; font-size: var(--fs-m); }
+.current-meta { color: var(--muted); }

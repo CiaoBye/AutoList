@@ -1,489 +1,72 @@
-/* 影片详情档案卡：居中弹窗，头部是海报与基本信息，概况、提交记录与识别修正都在同一页；背景虚化。 */
-
-.drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  border: 0;
-  background: var(--overlay);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-}
-
-.drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  width: min(480px, 100vw);
-  overflow-y: auto;
-  padding: var(--space-6) var(--space-7) 40px;
-  background: var(--surface);
-  border-left: 1px solid var(--line);
-  box-shadow: var(--shadow);
-}
-
-.drawer.drawer-film {
-  inset: 0;
-  width: min(760px, calc(100vw - 32px));
-  height: fit-content;
-  max-height: min(90vh, 860px);
-  margin: auto;
-  padding: var(--space-6) var(--space-7);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-}
-
-/* 抽屉是可滚动的纵向 flex 容器：内容较长时子元素不能被压缩。 */
-.drawer > * {
-  flex-shrink: 0;
-}
-
-.drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.film-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  gap: var(--space-6);
-}
-
-.film-ids {
-  font-size: var(--fs-s);
-}
-
-.film-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: var(--space-1);
-}
-
-.film-emby {
-  font-size: var(--fs-s);
-}
-
-.film-hero h2 {
-  margin: 0;
-  font-family: var(--font-heading);
-  letter-spacing: var(--heading-tracking);
-  font-weight: var(--heading-weight);
-  font-size: var(--fs-xl);
-  line-height: 1.25;
-}
-
-.film-meta {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.section-h {
-  margin: 0 0 var(--space-1);
-  font-size: var(--fs-body);
-}
-
-.steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.step {
-  display: flex;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-}
-
-.step-mark {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  margin-top: 2px;
-  border: 2px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface);
-}
-
-.step-done .step-mark {
-  border-color: var(--st-in_library-fg);
-  background: var(--st-in_library-fg);
-}
-
-.step-now .step-mark {
-  border-color: var(--accent);
-}
-
-.step-now strong {
-  font-weight: 700;
-}
-
-.step-todo {
-  color: var(--muted);
-}
-
-.step-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.step-text span {
-  color: var(--muted);
-  font-size: var(--fs-s);
-}
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-m);
-  background: var(--paper);
-}
-
-.panel h3 {
-  margin: 0;
-  font-size: var(--fs-body);
-}
-
-.candidate {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-}
-
-/* 推荐的候选：左侧一道强调色线。 */
-.candidate.is-best {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-/* 已选定的候选：淡淡的强调色底与左侧一道细线，不抢标题的风头。 */
-.candidate.is-selected {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
-  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.candidate-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-/* 标签（保底、免费）与种子名在同一行，标签在前。 */
-.candidate-head {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.candidate-head .candidate-name {
-  min-width: 0;
-}
-
-.candidate-name,
-.candidate-site-name {
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: var(--fs-s);
-  color: inherit;
-  text-decoration: none;
-}
-
-a.candidate-name:hover,
-a.candidate-site-name:hover {
-  color: var(--accent);
-  text-decoration: underline;
-}
-
-.candidate-more {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.candidate-sites {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  margin: 2px 0 0;
-  padding: 0;
-  border-top: 1px dashed var(--line);
-  list-style: none;
-}
-
-.candidate-sites li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  padding: var(--space-3) 0 0;
-}
-
-.candidate-site-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.candidate-site-name {
-  font-size: var(--fs-xs);
-  color: var(--ink-2);
-}
-
-.candidate-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-
-/* 候选的关键信息：站点、分辨率、编码、体积、做种、免费，做成一排小标签。 */
-.candidate-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-}
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-s);
-  background: var(--wash);
-  color: var(--ink-2);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.tag-best {
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 700;
-}
-
-.tag-free {
-  background: var(--st-in_library-bg);
-  color: var(--st-in_library-fg);
-  font-weight: 700;
-}
-
-.history-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.history-list li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3) 0 var(--space-3) var(--space-4);
-  border-left: 2px solid var(--line-strong);
-  font-size: var(--fs-s);
-}
-
-.history-list li + li {
-  margin-top: var(--space-2);
-}
-
-.history-list li.is-organized {
-  border-left-color: var(--st-in_library-fg);
-}
-
-.history-list li.is-failed {
-  border-left-color: var(--issue-fg);
-}
-
-.history-list li.is-superseded {
-  opacity: 0.75;
-}
-
-.history-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.history-list .candidate-name {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.identity summary {
-  cursor: pointer;
-  color: var(--ink-2);
-  font-weight: 500;
-}
-
-.identity-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-.match-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.match-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line);
-}
-
-.match-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.match-text span {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-
+.drawer-backdrop { position: fixed; inset: 0; z-index: 50; border: 0; background: var(--overlay); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; display: flex; flex-direction: column; gap: var(--space-5); width: min(480px, 100vw); overflow-y: auto; padding: var(--space-6) var(--space-7) 40px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
+.drawer.drawer-film { inset: 0; width: min(760px, calc(100vw - 32px)); height: fit-content; max-height: min(90vh, 860px); margin: auto; padding: var(--space-6) var(--space-7); border: 1px solid var(--line); border-radius: var(--radius-l); }
+.drawer > * { flex-shrink: 0; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.film-hero { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--space-6); }
+.film-ids { font-size: var(--fs-s); }
+.film-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-1); }
+.film-emby { font-size: var(--fs-s); }
+.film-hero h2 { margin: 0; font-family: var(--font-heading); letter-spacing: var(--heading-tracking); font-weight: var(--heading-weight); font-size: var(--fs-xl); line-height: 1.25; }
+.film-meta { display: flex; flex-direction: column; gap: var(--space-2); }
+.section-h { margin: 0 0 var(--space-1); font-size: var(--fs-body); }
+.steps { margin: 0; padding: 0; list-style: none; }
+.step { display: flex; gap: var(--space-3); padding: var(--space-2) 0; }
+.step-mark { flex-shrink: 0; width: 20px; height: 20px; margin-top: 2px; border: 2px solid var(--line-strong); border-radius: 50%; background: var(--surface); }
+.step-done .step-mark { border-color: var(--st-in_library-fg); background: var(--st-in_library-fg); }
+.step-now .step-mark { border-color: var(--accent); }
+.step-now strong { font-weight: 700; }
+.step-todo { color: var(--muted); }
+.step-text { display: flex; flex-direction: column; gap: 2px; }
+.step-text span { color: var(--muted); font-size: var(--fs-s); }
+.panel { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-radius: var(--radius-m); background: var(--paper); }
+.panel h3 { margin: 0; font-size: var(--fs-body); }
+.candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.candidate.is-best { border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); box-shadow: inset 3px 0 0 var(--accent); }
+.candidate.is-selected { border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); }
+.candidate-main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.candidate-head { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.candidate-head .candidate-name { min-width: 0; }
+.candidate-name, .candidate-site-name { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-s); color: inherit; text-decoration: none; }
+a.candidate-name:hover, a.candidate-site-name:hover { color: var(--accent); text-decoration: underline; }
+.candidate-more { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.candidate-sites { grid-column: 1 / -1; display: flex; flex-direction: column; margin: 2px 0 0; padding: 0; border-top: 1px dashed var(--line); list-style: none; }
+.candidate-sites li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-3) 0 0; }
+.candidate-site-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.candidate-site-name { font-size: var(--fs-xs); color: var(--ink-2); }
+.candidate-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); color: var(--muted); font-size: var(--fs-xs); }
+.candidate-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.tag { display: inline-flex; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-s); background: var(--wash); color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag-best { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.tag-free { background: var(--st-in_library-bg); color: var(--st-in_library-fg); font-weight: 700; }
+.history-list { margin: 0; padding: 0; list-style: none; }
+.history-list li { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) 0 var(--space-3) var(--space-4); border-left: 2px solid var(--line-strong); font-size: var(--fs-s); }
+.history-list li + li { margin-top: var(--space-2); }
+.history-list li.is-organized { border-left-color: var(--st-in_library-fg); }
+.history-list li.is-failed { border-left-color: var(--issue-fg); }
+.history-list li.is-superseded { opacity: 0.75; }
+.history-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.history-list .candidate-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identity summary { cursor: pointer; color: var(--ink-2); font-weight: 500; }
+.identity-body { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.match-list { margin: 0; padding: 0; list-style: none; }
+.match-list li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.match-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.match-text span { color: var(--muted); font-size: var(--fs-xs); }
 @media (max-width: 900px) {
-  .drawer.drawer-film {
-    width: calc(100vw - 16px);
-    max-height: 94vh;
-    padding: var(--space-4);
-    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
-  }
-
-  .film-hero {
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: var(--space-4);
-  }
+  .drawer.drawer-film { width: calc(100vw - 16px); max-height: 94vh; padding: var(--space-4); padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
+  .film-hero { grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); }
 }
-
-/* 等待资源：被排除原因的一句话说明，以及可人工放行的资源。 */
-.excluded-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-}
-
-.excluded-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.excluded-text {
-  display: flex;
-  flex: 1 1 280px;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.excluded-release summary {
-  cursor: pointer;
-  color: var(--ink-2);
-  font-size: var(--fs-m);
-}
-
-/* 人工放行的列表沿用普通候选的 .candidate 样式，只加列表间距。 */
-.excluded-release-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-.candidate-reason {
-  color: var(--muted);
-}
-
-/* 候选的操作条：靠右的一小排按钮。 */
-.candidate-tools {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-/* 等待资源：TMDB 识别可能有误的提示。 */
-.identity-flag {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-m);
-  background: var(--paper);
-  font-size: var(--fs-s);
-}
-
-.identity-flag strong {
-  color: var(--accent);
-  font-size: var(--fs-m);
-}
-
-/* 重复版本：Emby 里同一部影片有多个实体文件。 */
-.version-list {
-  display: grid;
-  gap: var(--space-2);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.version-list li {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  font-size: var(--fs-s);
-}
-
-.version-list .mono {
-  overflow-wrap: anywhere;
-}
-
-/* 升级画质：现有最高画质、升级候选与搜索按钮。 */
-.upgrade-panel .actions {
-  margin-top: var(--space-2);
-}
+.excluded-panel { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.excluded-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.excluded-text { display: flex; flex: 1 1 280px; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.excluded-release summary { cursor: pointer; color: var(--ink-2); font-size: var(--fs-m); }
+.excluded-release-list { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.candidate-reason { color: var(--muted); }
+.candidate-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.identity-flag { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--paper); font-size: var(--fs-s); }
+.identity-flag strong { color: var(--accent); font-size: var(--fs-m); }
+.version-list { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.version-list li { display: grid; gap: 2px; min-width: 0; font-size: var(--fs-s); }
+.version-list .mono { overflow-wrap: anywhere; }
+.upgrade-panel .actions { margin-top: var(--space-2); }

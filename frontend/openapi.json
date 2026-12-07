@@ -550,7 +550,6 @@
         "type": "object"
       },
       "CompletionAddPayload": {
-        "description": "补全：把缺的影片（TMDB 编号）加进“补全”片单并开始寻片，一次最多 30 部。",
         "properties": {
           "tmdb_ids": {
             "items": {
@@ -641,7 +640,6 @@
         "type": "object"
       },
       "CompletionCollections": {
-        "description": "有影片入馆、系列里还缺已上映影片的系列；scanned / total 是系列信息的读取进度（后台随同步分批进行）。",
         "properties": {
           "collections": {
             "items": {
@@ -952,7 +950,6 @@
         "type": "object"
       },
       "CurrentRelease": {
-        "description": "遴选里“原来的”：升级的影片在 Emby 里现有的版本，或下载停滞的影片原来提交的下载。",
         "properties": {
           "idle_hours": {
             "anyOf": [
@@ -1142,7 +1139,6 @@
         "type": "object"
       },
       "DownloadItem": {
-        "description": "Transmission 里的一个种子；能对上提交记录时附上片单影片。",
         "properties": {
           "added_at": {
             "anyOf": [
@@ -1472,7 +1468,6 @@
         "type": "object"
       },
       "ExcludedCandidate": {
-        "description": "不符合入馆标准、但确实是这部影片的资源：可以人工放行。",
         "properties": {
           "codec": {
             "anyOf": [
@@ -2382,7 +2377,6 @@
         "type": "object"
       },
       "FilmTmdbPayload": {
-        "description": "Manually pin a film to a TMDB movie id when automatic recognition picked the wrong one.",
         "properties": {
           "tmdb_id": {
             "maximum": 100000000.0,
@@ -2398,7 +2392,6 @@
         "type": "object"
       },
       "FilmsUpgradePayload": {
-        "description": "批量升级搜索：一次最多 20 部。",
         "properties": {
           "ids": {
             "items": {
@@ -2584,9 +2577,9 @@
           "created_at",
           "lifecycle_status",
           "status_label",
-          "status_source",
           "status_reason",
-          "next_action"
+          "next_action",
+          "status_source"
         ],
         "title": "HistoryRecord",
         "type": "object"
@@ -2660,7 +2653,6 @@
         "type": "object"
       },
       "IdentityFlag": {
-        "description": "等待资源的影片：TMDB 识别与片单来源对不上时的标记（只提示，不自动改）。",
         "properties": {
           "reason": {
             "title": "Reason",
@@ -2871,7 +2863,6 @@
         "type": "object"
       },
       "LibraryOverview": {
-        "description": "馆藏结构：已入馆影片的画质分布、版本与体积。",
         "properties": {
           "duplicates": {
             "title": "Duplicates",
@@ -3353,7 +3344,6 @@
         "type": "object"
       },
       "PickSearchProgress": {
-        "description": "进行中的寻片：搜完的影片会陆续出现在挑选台。",
         "properties": {
           "completed": {
             "title": "Completed",
@@ -3753,7 +3743,6 @@
         "type": "object"
       },
       "PublicSettings": {
-        "description": "运行设置：密钥只返回是否已配置（字段本身为空或掩码）。",
         "properties": {
           "access_token_required": {
             "title": "Access Token Required",
@@ -5219,11 +5208,11 @@
           }
         },
         "required": [
-          "site_id",
-          "site_name",
           "total",
           "succeeded",
           "failed",
+          "site_id",
+          "site_name",
           "average_ms"
         ],
         "title": "SiteAttemptSummary",
@@ -5645,7 +5634,6 @@
         "type": "object"
       },
       "SiteSecrets": {
-        "description": "站点编辑弹窗按需读取的明文（内网自用）：站点列表接口仍只返回“是否已配置”。",
         "properties": {
           "api_key": {
             "title": "Api Key",
@@ -5916,7 +5904,6 @@
         "type": "object"
       },
       "SyncSource": {
-        "description": "一个外部系统在最近一次同步时的情况。",
         "properties": {
           "checked_at": {
             "title": "Checked At",
@@ -6276,7 +6263,6 @@
         "type": "object"
       },
       "TransferInfo": {
-        "description": "Transmission 里未完成种子的下载状况（只读）。",
         "properties": {
           "error": {
             "anyOf": [
@@ -6344,7 +6330,6 @@
         "type": "object"
       },
       "TransmissionHooks": {
-        "description": "Transmission 当前启用的“添加”“完成”脚本（空字符串表示未启用）。",
         "properties": {
           "added": {
             "title": "Added",
@@ -6404,7 +6389,6 @@
   "paths": {
     "/": {
       "get": {
-        "description": "电影藏馆界面入口；前端由 frontend/ 构建到 app/static/ui。",
         "operationId": "index__get",
         "responses": {
           "200": {
@@ -6920,7 +6904,6 @@
     },
     "/api/downloads/{torrent_hash}/poster": {
       "get": {
-        "description": "下载页里不在片单中的种子：识别出影片后显示 TMDB 海报。",
         "operationId": "download_poster_api_downloads__torrent_hash__poster_get",
         "parameters": [
           {
@@ -7045,7 +7028,6 @@
     },
     "/api/films/upgrade-search": {
       "post": {
-        "description": "批量升级搜索（一次最多 20 部）：按片单与现有画质分组各开一个寻片任务，站点请求照常经各站点的限速。",
         "operationId": "upgrade_search_films_api_films_upgrade_search_post",
         "requestBody": {
           "content": {
@@ -7123,7 +7105,6 @@
     },
     "/api/films/{item_id}/clear-candidates": {
       "post": {
-        "description": "清除这部影片没选定的候选，让它回到“缺片”、重新进入批量寻片；已选定的保留。",
         "operationId": "clear_film_candidates_api_films__item_id__clear_candidates_post",
         "parameters": [
           {
@@ -7163,7 +7144,6 @@
     },
     "/api/films/{item_id}/dismiss-failure": {
       "post": {
-        "description": "忽略这部影片的“提交失败”标记（提交记录保留）。",
         "operationId": "dismiss_film_failure_api_films__item_id__dismiss_failure_post",
         "parameters": [
           {
@@ -7203,7 +7183,6 @@
     },
     "/api/films/{item_id}/recognize": {
       "post": {
-        "description": "按导入时的原名、年份与 IMDb 重新识别这一部影片（整体替换原有识别结果）。",
         "operationId": "recognize_film_api_films__item_id__recognize_post",
         "parameters": [
           {
@@ -7282,7 +7261,6 @@
     },
     "/api/films/{item_id}/tmdb": {
       "post": {
-        "description": "手动指定 TMDB 影片，覆盖自动识别结果。",
         "operationId": "set_film_tmdb_api_films__item_id__tmdb_post",
         "parameters": [
           {
@@ -7332,7 +7310,6 @@
     },
     "/api/films/{item_id}/tmdb-matches": {
       "get": {
-        "description": "手动指定用：按关键词在 TMDB 搜索候选影片。",
         "operationId": "tmdb_matches_api_films__item_id__tmdb_matches_get",
         "parameters": [
           {
@@ -7403,7 +7380,6 @@
     },
     "/api/films/{item_id}/upgrade-search": {
       "post": {
-        "description": "升级搜索（洗版）：影片已入馆时找画质更高的资源；只保留高于 Emby 里现有最高画质的候选，选定后照常经 MoviePilot 提交。",
         "operationId": "upgrade_search_film_api_films__item_id__upgrade_search_post",
         "parameters": [
           {
@@ -7569,7 +7545,6 @@
     },
     "/api/library/overview": {
       "get": {
-        "description": "馆藏结构：画质分布、重复版本与体积（首页的“馆藏结构”）。",
         "operationId": "overview_api_library_overview_get",
         "parameters": [
           {
@@ -7616,7 +7591,6 @@
     },
     "/api/logs/events": {
       "delete": {
-        "description": "Truncate the event log file (rotated backups are left untouched).",
         "operationId": "clear_log_events_api_logs_events_delete",
         "responses": {
           "200": {
@@ -7635,7 +7609,6 @@
         "summary": "Clear Log Events"
       },
       "get": {
-        "description": "Return the most recent structured event lines, newest first.\n\nlevel: INFO/WARNING/ERROR, several separated by commas; query: substring match on the\nwhole line (event name, movie, site, error text ...); before: only events older than this\ntimestamp (the oldest ``ts`` of the previous page), for loading earlier pages.",
         "operationId": "log_events_api_logs_events_get",
         "parameters": [
           {
@@ -7710,7 +7683,6 @@
     },
     "/api/picks": {
       "get": {
-        "description": "挑选台：有候选、已选定与无合格资源的影片，按片单顺序，附带候选行。",
         "operationId": "picks_api_picks_get",
         "parameters": [
           {
@@ -7767,7 +7739,6 @@
     },
     "/api/playlist-items/{item_id}/backdrop": {
       "get": {
-        "description": "影片详情横幅：fanart.tv 剧照优先，没有时用 TMDB 剧照（w1280）。",
         "operationId": "playlist_item_backdrop_api_playlist_items__item_id__backdrop_get",
         "parameters": [
           {
@@ -7815,7 +7786,6 @@
     },
     "/api/playlist-items/{item_id}/fanart-poster": {
       "get": {
-        "description": "Proxy a fanart.tv poster; when fanart.tv has none, serve the Emby/TMDB poster instead.\n\n只有地址里的版本号与当前海报一致时才允许浏览器长期缓存；“待定”地址返回的是本次刚选出的海报，\n之后列表会换成带版本号的地址，因此只短期缓存，重新挑选海报后不会继续显示旧图。",
         "operationId": "playlist_item_fanart_poster_api_playlist_items__item_id__fanart_poster_get",
         "parameters": [
           {
@@ -7863,7 +7833,6 @@
     },
     "/api/playlist-items/{item_id}/tmdb-poster": {
       "get": {
-        "description": "Proxy a TMDB poster so films outside Emby still get artwork without exposing the TMDB key.",
         "operationId": "playlist_item_tmdb_poster_api_playlist_items__item_id__tmdb_poster_get",
         "parameters": [
           {
@@ -8307,7 +8276,6 @@
     },
     "/api/playlists/{playlist_id}/recognize": {
       "post": {
-        "description": "missing：识别还没识别的影片；verify：补齐来源编号并按 IMDb 校准整份片单。",
         "operationId": "recognize_playlist_api_playlists__playlist_id__recognize_post",
         "parameters": [
           {
@@ -8937,7 +8905,6 @@
     },
     "/api/selection/submit-status": {
       "get": {
-        "description": "提交是否仍在进行：前端等不到提交结果（请求超时）时靠它判断后台是否已经做完。",
         "operationId": "submit_status_api_selection_submit_status_get",
         "responses": {
           "200": {
@@ -9144,7 +9111,6 @@
     },
     "/api/sites/sync-moviepilot": {
       "post": {
-        "description": "Sync and import sites configured in MoviePilot into AutoList.",
         "operationId": "sync_sites_from_mp_api_sites_sync_moviepilot_post",
         "responses": {
           "200": {
@@ -9320,7 +9286,6 @@
     },
     "/api/sites/{site_id}/icon": {
       "get": {
-        "description": "Validate, proxy and cache a local/custom site favicon.",
         "operationId": "site_icon_api_sites__site_id__icon_get",
         "parameters": [
           {
@@ -9358,7 +9323,6 @@
     },
     "/api/sites/{site_id}/secrets": {
       "get": {
-        "description": "站点的 Cookie、API Key 与 RSS 地址明文：只给站点编辑弹窗按需读取，站点列表仍不返回；不缓存。",
         "operationId": "site_secrets_api_sites__site_id__secrets_get",
         "parameters": [
           {
@@ -9551,7 +9515,6 @@
     },
     "/api/timeline": {
       "get": {
-        "description": "动态：提交、寻片、识别、Emby 刷新、同步通知与少量设置变更，按时间倒序。",
         "operationId": "timeline_api_timeline_get",
         "parameters": [
           {
@@ -9618,7 +9581,6 @@
     },
     "/api/tonight": {
       "get": {
-        "description": "今晚看什么：从已入馆、Emby 里还没看过的影片里随机挑几部（每次请求换一批）。",
         "operationId": "tonight_api_tonight_get",
         "parameters": [
           {

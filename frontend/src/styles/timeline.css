@@ -1,151 +1,31 @@
-/* 馆志：每天一页账页。左边日栏，右边按时刻记账，栏线与行线随主题，重要的事盖批注章。 */
-
-.timeline-day {
-  margin-bottom: var(--space-6);
-}
-
-.timeline-date {
-  margin-bottom: var(--space-2);
-  font-size: var(--fs-l);
-}
-
-/* 宽屏：日期做成账页左侧的日栏，随页面滚动时停在顶部。 */
+.timeline-day { margin-bottom: var(--space-6); }
+.timeline-date { margin-bottom: var(--space-2); font-size: var(--fs-l); }
 @media (min-width: 900px) {
-  .timeline-day {
-    display: grid;
-    grid-template-columns: 140px minmax(0, 1fr);
-    gap: var(--space-5);
-    align-items: start;
-  }
-
-  .timeline-date {
-    position: sticky;
-    top: calc(var(--nav-height) + var(--space-4));
-    margin: var(--space-3) 0 0;
-    padding-top: var(--space-2);
-    border-top: var(--ledger-margin);
-    font-size: var(--fs-xl);
-    white-space: nowrap;
-  }
+  .timeline-day { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .timeline-date { position: sticky; top: calc(var(--nav-height) + var(--space-4)); margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: var(--ledger-margin); font-size: var(--fs-xl); white-space: nowrap; }
 }
-
-.timeline {
-  margin: 0;
-  padding: var(--space-1) var(--space-5);
-  list-style: none;
-}
-
-.timeline-item {
-  display: grid;
-  grid-template-columns: 52px 44px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: baseline;
-  padding: var(--space-3) 0;
-  border-top: var(--ledger-rule);
-}
-
-.timeline-item:first-child {
-  border-top: 0;
-}
-
-/* 时刻栏右侧的栏线，上下相连成一条竖线（账页的朱栏）。 */
-.timeline-time {
-  align-self: stretch;
-  padding-right: var(--space-3);
-  border-right: var(--ledger-margin);
-  font-size: var(--fs-s);
-}
-
-.timeline-mark {
-  display: flex;
-  justify-content: center;
-}
-
-.timeline-stamp {
-  justify-self: start;
-  transform: rotate(-3deg);
-}
-
-
-/* 标题与详情按行宽流式排布：短的放在一行，长的折到下一行并占满，不再固定分列把右侧留空。 */
-.timeline-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px var(--space-3);
-  min-width: 0;
-}
-
-.timeline-text span {
-  flex: 1 1 200px;
-}
-
-.timeline-title {
-  color: var(--ink);
-  font-weight: 500;
-  text-decoration: none;
-}
-
-a.timeline-title:hover {
-  color: var(--accent);
-  text-decoration: underline;
-}
-
-.timeline-detail {
-  overflow-wrap: anywhere;
-  color: var(--muted);
-  font-size: var(--fs-s);
-}
-
-.tabs .tab-link {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-h);
-  padding: 0 var(--space-4);
-  background: var(--surface);
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.tabs .tab-link[aria-selected="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-/* 提交记录里下载中的进度。 */
-.transfer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-width: 420px;
-  margin-top: 2px;
-  font-size: var(--fs-xs);
-}
-
+.timeline { margin: 0; padding: var(--space-1) var(--space-5); list-style: none; }
+.timeline-item { display: grid; grid-template-columns: 52px 44px minmax(0, 1fr); gap: var(--space-3); align-items: baseline; padding: var(--space-3) 0; border-top: var(--ledger-rule); }
+.timeline-item:first-child { border-top: 0; }
+.timeline-time { align-self: stretch; padding-right: var(--space-3); border-right: var(--ledger-margin); font-size: var(--fs-s); }
+.timeline-mark { display: flex; justify-content: center; }
+.timeline-stamp { justify-self: start; transform: rotate(-3deg); }
+.timeline-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-3); min-width: 0; }
+.timeline-text span { flex: 1 1 200px; }
+.timeline-title { color: var(--ink); font-weight: 500; text-decoration: none; }
+a.timeline-title:hover { color: var(--accent); text-decoration: underline; }
+.timeline-detail { overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-s); }
+.tabs .tab-link { display: flex; align-items: center; min-height: var(--control-h); padding: 0 var(--space-4); background: var(--surface); color: var(--ink); text-decoration: none; }
+.tabs .tab-link[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.transfer { display: flex; flex-direction: column; gap: var(--space-1); max-width: 420px; margin-top: 2px; font-size: var(--fs-xs); }
 .transfer.is-ok .transfer-bar > span { background: var(--st-in_library-fg); }
 .transfer.is-warn .transfer-bar > span { background: var(--st-candidates-fg); }
 .transfer.is-bad .transfer-bar > span { background: var(--issue-fg); }
 .transfer.is-warn .transfer-text strong { color: var(--st-candidates-fg); }
 .transfer.is-bad .transfer-text strong { color: var(--issue-fg); }
-
 @media (max-width: 900px) {
-  .timeline {
-    padding: var(--space-1) var(--space-3);
-  }
-
-  .timeline-item {
-    grid-template-columns: 44px 48px minmax(0, 1fr);
-    gap: var(--space-2);
-  }
-
-  .timeline-stamp {
-    transform: none;
-  }
-
-  /* 手指点按：上下各扩出 8px 的点按区域，不改变行高。 */
-  a.timeline-title {
-    display: inline-block;
-    padding-block: var(--space-2);
-    margin-block: calc(-1 * var(--space-2));
-  }
+  .timeline { padding: var(--space-1) var(--space-3); }
+  .timeline-item { grid-template-columns: 44px 48px minmax(0, 1fr); gap: var(--space-2); }
+  .timeline-stamp { transform: none; }
+  a.timeline-title { display: inline-block; padding-block: var(--space-2); margin-block: calc(-1 * var(--space-2)); }
 }

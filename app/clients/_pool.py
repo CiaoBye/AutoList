@@ -1,16 +1,39 @@
-"""共享的站点 / 搜索连接池（按超时与代理缓存 AsyncClient，复用 TCP 连接）。"""
+"""共享的站点 / 搜索连接池与通用图片抓取辅助。"""
 
 from __future__ import annotations
 
-
 import asyncio
+from typing import Any
 
 import httpx
 
+from ..config import settings
+from ..outbound import safe_request
 
-
-# 按 (timeout, proxy) 缓存模块级 AsyncClient，供搜索/检测方法复用连接池（审计 3-24）。
 _search_clients: dict[tuple[float, str | None], httpx.AsyncClient] = {}
+_retired: set[httpx.AsyncClient] = set()
+RETIRE_GRACE_SECONDS = 120.0
+
+
+def tmdb_proxy() -> str | None:
+    return settings.outbound_proxy_url if settings.tmdb_proxy_enabled and settings.outbound_proxy_url else None
+
+
+async def fetch_image(
+    url: str, *, label: str, proxy: str | None = None, timeout: float | None = None,
+    params: dict[str, Any] | None = None, allow_private: bool | None = None, max_bytes: int | None = None,
+) -> tuple[bytes, str]:
+    kw: dict[str, Any] = {"label": label, "proxy_mode": bool(proxy)}
+    if params is not None:
+        kw["params"] = params
+    if allow_private is not None:
+        kw["allow_private"] = allow_private
+    if max_bytes is not None:
+        kw["max_response_bytes"] = max_bytes
+    async with httpx.AsyncClient(timeout=timeout or settings.mp_timeout_seconds, follow_redirects=False, proxy=proxy) as client:
+        resp = await safe_request(client, "GET", url, **kw)
+        resp.raise_for_status()
+    return resp.content, resp.headers.get("content-type", "image/jpeg").split(";", 1)[0]
 
 
 def _search_client(timeout: float, proxy: str | None = None) -> httpx.AsyncClient:
@@ -22,13 +45,7 @@ def _search_client(timeout: float, proxy: str | None = None) -> httpx.AsyncClien
     return client
 
 
-# 被换下的连接池不立刻关闭：别的请求可能还在用，过一会儿再收尾。
-_retired: set[httpx.AsyncClient] = set()
-RETIRE_GRACE_SECONDS = 120.0
-
-
 def _open_connections(client: httpx.AsyncClient) -> int | None:
-    """连接池里现有的连接数（读 httpx 内部结构，读不到就不报）。"""
     try:
         return len(client._transport._pool.connections)  # type: ignore[attr-defined]
     except Exception:
@@ -44,7 +61,6 @@ async def _close_later(client: httpx.AsyncClient) -> None:
 
 
 def retire_search_clients(reason: str = "PoolTimeout") -> int:
-    """连接池被占满（PoolTimeout）时换掉所有共享连接池，下次请求重建；返回换掉的数量，并留下日志。"""
     from ..logs import event_logger
 
     retired = list(_search_clients.items())
@@ -62,20 +78,10 @@ def retire_search_clients(reason: str = "PoolTimeout") -> int:
 
 
 async def reset_search_client(timeout: float, proxy: str | None = None) -> None:
-    """兼容旧调用：连接池被占满时换掉共享连接池。"""
     retire_search_clients()
 
 
 async def close_search_clients() -> None:
-    """Close the shared site/search connection pools during shutdown and tests.
-
-    The cache is intentionally process-local so search requests can reuse TCP
-    connections.  Clearing only the dictionary leaves the underlying sockets
-    open until garbage collection, which is especially visible as
-    ``ResourceWarning`` on Python 3.14 and can retain proxy connections after
-    a reload.  Remove the references first, then close each client defensively
-    so one broken pool cannot prevent the remaining pools from being released.
-    """
     clients = list(_search_clients.values())
     _search_clients.clear()
     for client in clients:

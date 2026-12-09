@@ -208,7 +208,7 @@ export function Pick({ route }: { route: Route }) {
                 {items.map((i) => (
                   <li key={i.id}>
                     <span class="tray-item-text">
-                      <strong>{selectionTitle(i)}</strong>
+                      <strong>{selectionTitle(i)}{i.hit_and_run ? <>{" "}<span class="tag tag-hr" title="存在 H&R 保种要求，下载后需达标方可撤种">HR</span></> : null}</strong>
                       <span>{i.site_name || "未知站点"} · <span class="mono">{formatSize(i.size)}</span>{i.library_state === "in_library" ? " · 影片已入馆，提交时会跳过" : i.downloading ? " · Transmission 里已在下载，提交时会跳过" : ""}{i.context_available ? "" : " · 已过期，需要重新寻片"}</span>
                     </span>
                     <button class="btn btn-small" type="button" disabled={busy} onClick={() => toggle(i.id)}>移出</button>

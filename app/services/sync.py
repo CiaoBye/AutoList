@@ -9,6 +9,7 @@ from ..clients import EmbyClient, MoviePilotClient, TransmissionClient
 from ..config import settings
 from ..database import connect
 from ..logs import event_logger
+from ..queries import downloads as download_queries
 from ..queries import films as film_queries
 from ..queries.search import insert_search_task, item_in_active_search
 from ..queries.sites import searchable_site_ids
@@ -108,6 +109,37 @@ async def remove_replaced_stalled(pending: list[dict[str, Any]], torrents: list[
     if removed:
         invalidate_downloads_snapshot()
     return removed
+async def sync_hr_tags(torrents: list[dict[str, Any]]) -> int:
+    if not torrents or not (settings.mp_base_url and settings.mp_api_key):
+        return 0
+    with connect() as conn:
+        hr_hashes = download_queries.submitted_hr_hashes(conn)
+    if not hr_hashes:
+        return 0
+    missing = [
+        th for t in torrents
+        if (th := str(t.get("hashString") or "").strip().casefold()) in hr_hashes
+        and not any(str(lb).strip().casefold() == "hr" for lb in (t.get("labels") or ()))
+    ][:10]
+    if not missing:
+        return 0
+    client = MoviePilotClient()
+    try:
+        downloader = await asyncio.wait_for(client.transmission_downloader(), timeout=10)
+    except Exception as exc:
+        event_logger().warning("sync_hr_tag_failed", extra={"error": safe_error(exc)})
+        return 0
+    tagged = 0
+    for th in missing:
+        try:
+            if await asyncio.wait_for(client.tag_torrent(th, ["HR"], downloader=downloader), timeout=10):
+                tagged += 1
+        except Exception as exc:
+            event_logger().warning("sync_hr_tag_failed", extra={"hash": th[:8], "error": safe_error(exc)})
+    if tagged:
+        invalidate_downloads_snapshot()
+        event_logger().info("sync_hr_tags_applied", extra={"count": tagged, "detail": f"已为 {tagged} 个 H&R 种子补打 HR 标签"})
+    return tagged
 def _recently_researched(conn: Any) -> set[int]:
     cutoff = (datetime.now(timezone.utc) - STALLED_RESEARCH_COOLDOWN).isoformat()
     ids: set[int] = set()
@@ -185,6 +217,7 @@ async def _run() -> dict[str, Any]:
     if sources["moviepilot"]["ok"]:
         await step("organize_failures", organize_failures(force=True))
     if torrents and sources["moviepilot"]["ok"]:
+        await step("sync_hr_tags", sync_hr_tags(torrents), 0)
         known = _known_hashes()
         unknown = [t for t in torrents if str(t.get("hashString") or "").strip().casefold() not in known]
         try:

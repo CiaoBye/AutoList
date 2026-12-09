@@ -53,6 +53,7 @@ def _site_form_values(payload: SitePayload, *, adapter: str, base_url: str, rss_
         "rss_url": rss_url, "icon_url": payload.icon_url, "proxy": to_int(payload.proxy), "limit_interval": payload.limit_interval,
         "limit_count": payload.limit_count, "limit_gap": payload.limit_gap, "enabled": to_int(payload.enabled),
         "search_enabled": to_int(payload.search_enabled), "supplement_only": to_int(payload.supplement_only),
+        "hit_and_run": to_int(payload.hit_and_run),
     }
 @router.get("/api/sites", response_model=list[Site])
 async def sites() -> list[dict[str, Any]]:
@@ -138,13 +139,15 @@ async def add_site(payload: SitePayload) -> dict[str, Any]:
     base_url, rss_url = validated_base_url(payload.base_url, "站点地址", True), validated_rss_url(payload.rss_url)
     adapter = resolve_site_adapter(base_url, rss_url, cookie=payload.cookie or "")
     values = _site_form_values(payload, adapter=adapter, base_url=base_url, rss_url=rss_url, api_key=payload.api_key or "", cookie=payload.cookie or "")
+    if "hit_and_run" not in payload.model_fields_set and profile_for(base_url, has_api_key=bool(payload.api_key)).hit_and_run:
+        values["hit_and_run"] = 1
     try:
         with connect() as conn:
             site_id = queries.insert_site(conn, values, cookie_source="manual" if payload.cookie else None)
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "站点名称已存在") from exc
     event_logger().info("site_added", extra={"site": payload.name.strip(), "detail": f"新增站点【{payload.name.strip()}】"})
-    return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled}
+    return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled, "hit_and_run": bool(values["hit_and_run"])}
 @router.put("/api/sites/{site_id}", response_model=SiteSaved)
 async def update_site(site_id: int, payload: SitePayload) -> dict[str, Any]:
     base_url = validated_base_url(payload.base_url, "站点地址", True)
@@ -163,7 +166,7 @@ async def update_site(site_id: int, payload: SitePayload) -> dict[str, Any]:
             queries.set_cookie_source(conn, site_id, "manual" if eff_cookie else None)
     site_icon_cache.pop(site_id, None)
     event_logger().info("site_updated", extra={"site": payload.name.strip(), "detail": f"更新站点【{payload.name.strip()}】配置"})
-    return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled}
+    return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled, "hit_and_run": payload.hit_and_run}
 @router.delete("/api/sites/{site_id}")
 async def delete_site(site_id: int) -> dict[str, Any]:
     with connect() as conn:

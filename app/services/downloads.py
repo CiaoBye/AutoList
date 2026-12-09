@@ -18,7 +18,7 @@ from .history import transfer_info
 from .recognition import TMDB_POSTER_PATH
 STATE_ORDER = {"downloading": 0, "checking": 1, "stalled": 2, "error": 3, "queued": 4, "paused": 5, "seeding": 6, "completed": 7}
 STATES = tuple(STATE_ORDER)
-SKIP_LABELS = {"moviepilot", "已整理"}
+SKIP_LABELS = {"moviepilot", "已整理", "hr"}
 _FALLBACK_FIELDS = ("id", "original_title", "chinese_title", "tmdb_title", "tmdb_original_title", "year", "tmdb_year", "tmdb_alt_titles_json")
 HISTORY_PAGE_SIZE = 100
 HISTORY_MAX_PAGES = 5
@@ -55,6 +55,7 @@ def _film_index() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]],
     by_hash, by_name, films = {}, {}, {}
     for row in rows:
         item = dict(row)
+        item["submitted_hit_and_run"] = bool(item.pop("submitted_hit_and_run", 0))
         if sh := str(item.pop("submission_hash") or "").strip().casefold():
             by_hash.setdefault(sh, item)
         if name := normalized_download_name(item.pop("torrent_name")):
@@ -175,7 +176,7 @@ def _kind(torrent: dict[str, Any], film: dict[str, Any] | None, media: dict[str,
     if media and media.get("media_type") in ("movie", "tv"):
         return str(media["media_type"])
     return "tv" if looks_like_series(torrent.get("name")) else None
-def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: dict[str, Any] | None = None) -> dict[str, Any]:
+def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: dict[str, Any] | None = None, *, submitted_hr: bool = False) -> dict[str, Any]:
     info, th = torrent_state(torrent), str(torrent.get("hashString") or "").lower()
     known = media if not film and media and media.get("title") else None
     size, left, ratio = to_int(torrent.get("sizeWhenDone") or torrent.get("totalSize")), to_int(torrent.get("leftUntilDone")), torrent.get("uploadRatio")
@@ -186,6 +187,7 @@ def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: d
         "film_year": (to_int(film.get("tmdb_year") or film.get("year")) or None) if film else (known.get("year") if known else None),
         "poster_url": poster_url(film) if film else (signed_media_url(f"/api/downloads/{th}/poster") if known and known.get("poster_path") else None),
         "site": (film.get("submitted_site") if film else None) or _site(torrent.get("labels")),
+        "hit_and_run": submitted_hr or any(str(t).strip().casefold() == "hr" for t in (torrent.get("labels") or ())) or bool(film and film.get("submitted_hit_and_run")),
         "state": info["state"], "percent": info["percent"], "size": size, "downloaded": max(0, size - left) if size else 0,
         "rate_down": info["rate_bps"], "rate_up": to_int(torrent.get("rateUpload")), "eta_seconds": info["eta_seconds"],
         "seeders": info["peers"], "leechers": to_int(torrent.get("peersGettingFromUs")),
@@ -218,9 +220,10 @@ async def downloads_overview() -> dict[str, Any]:
             event_logger().warning("downloads_step_failed", extra={"stage": stage, "error": safe_error(exc)})
     with connect() as conn:
         media = queries.torrent_media(conn, unknown_hashes)
+        hr_hashes = queries.submitted_hr_hashes(conn)
         listed = queries.films_by_tmdb(conn, sorted({to_int(e["tmdb_id"]) for e in media.values() if e.get("tmdb_id") and e.get("media_type") == "movie"}))
     items = [
-        download_item(t, f or _listed_movie(listed, media.get(th)), media.get(th))
+        download_item(t, f or _listed_movie(listed, media.get(th)), media.get(th), submitted_hr=th in hr_hashes)
         for t, f in matched for th in (str(t.get("hashString") or "").lower(),)
     ]
     items.sort(key=lambda i: (STATE_ORDER[i["state"]], -(datetime.fromisoformat(i["added_at"]).timestamp() if i["added_at"] else 0)))

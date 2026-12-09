@@ -40,6 +40,7 @@ export function CandidateRow({ candidate, onToggle, busy }: { candidate: Candida
         <span class="candidate-facts">
           <ReleaseFacts siteName={candidate.site_name} resolution={candidate.resolution} codec={candidate.codec} size={candidate.size} seeders={candidate.seeders} publishDate={candidate.publish_date} />
           {candidate.is_free ? <span class="tag tag-free" title={candidate.free_until ? `免费至 ${candidate.free_until}` : undefined}>免费{candidate.free_until ? ` · 至 ${shortUntil(candidate.free_until)}` : ""}</span> : null}
+          {candidate.hit_and_run ? <span class="tag tag-hr" title="存在 H&R 保种要求，下载后需达标方可撤种">HR</span> : null}
           {candidate.recommendation_reason ? <span class="candidate-reason">{candidate.recommendation_reason}</span> : null}
           {others.length ? (
             <button class="candidate-more" type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(!expanded)}>
@@ -58,6 +59,7 @@ export function CandidateRow({ candidate, onToggle, busy }: { candidate: Candida
                 <span class="candidate-facts">
                   <ReleaseFacts siteName={o.site_name} size={o.size} seeders={o.seeders} publishDate={o.publish_date} />
                   {o.is_free ? <span class="tag tag-free">免费{o.free_until ? ` · 至 ${shortUntil(o.free_until)}` : ""}</span> : null}
+                  {o.hit_and_run ? <span class="tag tag-hr" title="存在 H&R 保种要求，下载后需达标方可撤种">HR</span> : null}
                 </span>
               </span>
               <ToggleButton selected={Boolean(o.in_selection)} available={o.context_available} busy={busy} onClick={() => onToggle(o.id)} />

@@ -8,6 +8,12 @@ MOVIE_CATEGORIES = [401, 405]
 PAGE_SIZE = 100
 DOWNLOAD_FACTORS = {2: 0.0, 5: 0.5, 6: 1.0, 7: 0.3}
 UPLOAD_FACTORS = {3: 2.0, 4: 2.0, 6: 2.0}
+def _parse_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value > 0
+    return isinstance(value, str) and value.strip().lower() in {"1", "true", "yes", "y", "on"}
 def search_url(base_url: str) -> str:
     return f"https://api.{(urlparse(base_url).hostname or '').removeprefix('www.')}/api/v1/torrent/search"
 def request_body(title: str, imdb_id: str | None) -> dict[str, Any]:
@@ -31,5 +37,6 @@ def parse_results(payload: Any, base_url: str) -> list[Torrent]:
             grabs=int(item.get("times_completed") or 0), publish_time=str(item.get("added") or "")[:10] or None,
             download_factor=down, upload_factor=up, imdb_id=str(item.get("imdb_id") or "") or None,
             tmdb_id=int(item["tmdb_id"]) if str(item.get("tmdb_id") or "").isdigit() else None, labels=labels,
+            hit_and_run=_parse_bool(item.get("hr")),
         ))
     return [t for t in torrents if t.title]

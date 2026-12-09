@@ -19,6 +19,7 @@ class SiteProfile:
     detail_pattern: str = NEXUS_DETAIL
     download_pattern: str = NEXUS_DOWNLOAD
     header_by_sort: bool = True
+    hit_and_run: bool = False
     def matches(self, host: str) -> bool:
         return any(host == d or host.endswith(f".{d}") for d in self.domains)
     @property
@@ -32,7 +33,7 @@ PROFILES: tuple[SiteProfile, ...] = (
     SiteProfile(
         key="alt_layout", domains=("totheglory.im",), search_path="browse.php", keyword_param="search_field",
         extra_params={"c": "M"}, imdb_search="keyword", imdb_format="imdb{imdb_num}", list_selector="#torrent_table",
-        detail_pattern=r"(?:^|/)t/\d+/?$", download_pattern=r"(?:^|/)dl/\d+/", header_by_sort=False,
+        detail_pattern=r"(?:^|/)t/\d+/?$", download_pattern=r"(?:^|/)dl/\d+/", header_by_sort=False, hit_and_run=True,
     ),
     SiteProfile(key="official_api_site", framework="official_api", domains=("hddolby.com",)),
 )

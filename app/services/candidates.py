@@ -40,6 +40,10 @@ def publish_date(value: Any) -> str | None:
         return None
     text = value.strip() if type(value) is str else str(value).strip()
     return _publish_date_str(text) if text else None
+def is_hit_and_run_meta(meta: dict[str, Any]) -> bool:
+    if meta.get("hit_and_run"):
+        return True
+    return any(str(lb).strip().casefold() in {"hr", "h&r"} for lb in (meta.get("labels") or ()))
 def present_candidates(
     rows: list[dict[str, Any]], site_rows: list[dict[str, Any]], *, available_contexts: set[str] | None = None, _site_profiles: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
@@ -72,6 +76,7 @@ def present_candidates(
         if is_free and until and promotion_expired(until):
             is_free, until = False, None
         item["is_free"], item["free_until"] = is_free, until if is_free else None
+        item["hit_and_run"] = is_hit_and_run_meta(meta)
         by_scope.setdefault((to_int(item["playlist_item_id"]), str(item.get("eligibility") or "eligible")), []).append(item)
     grouped: list[dict[str, Any]] = []
     for scope_items in by_scope.values():
@@ -89,8 +94,9 @@ def present_candidates(
                 site_options.append({
                     "id": opt["id"], "site_name": opt.get("site_name"), "seeders": opt.get("seeders"), "size": opt.get("size"),
                     "is_free": opt["is_free"], "free_until": opt["free_until"], "site_priority": opt["site_priority"],
-                    "volume_factor": opt["volume_factor"], "labels": opt["metadata"].get("labels", []), "in_selection": opt.get("in_selection", 0),
-                    "context_available": opt["context_available"], "detail_url": opt["detail_url"], "publish_time": opt["metadata"].get("publish_time"),
+                    "volume_factor": opt["volume_factor"], "labels": opt["metadata"].get("labels", []), "hit_and_run": opt["hit_and_run"],
+                    "in_selection": opt.get("in_selection", 0), "context_available": opt["context_available"],
+                    "detail_url": opt["detail_url"], "publish_time": opt["metadata"].get("publish_time"),
                     "publish_date": publish_date(opt["metadata"].get("publish_time")), "title": opt["title"],
                 })
             vf = primary["volume_factor"]
@@ -160,13 +166,14 @@ def candidate_view(
             excluded[reason] = excluded.get(reason, 0) + 1
             if exclusion_overridable(primary.get("exclusion_reason")):
                 raw_meta, raw_detail = primary.get("metadata_json"), primary.get("detail_url")
+                decoded_meta = _decode_meta_json(raw_meta) if raw_meta else {}
                 overridable.append({
                     "id": primary.get("id"), "title": primary.get("title"), "site_name": primary.get("site_name"),
                     "detail_url": safe_detail_url(raw_detail) if raw_detail else None,
-                    "publish_date": publish_date(_decode_meta_json(raw_meta).get("publish_time")) if (raw_meta and "publish_time" in raw_meta) else None,
+                    "publish_date": publish_date(decoded_meta.get("publish_time")) if "publish_time" in decoded_meta else None,
                     "size": primary.get("size"), "seeders": primary.get("seeders"), "resolution": primary.get("resolution"),
-                    "codec": primary.get("codec"), "group_name": primary.get("group_name"), "exclusion_reason": primary.get("exclusion_reason"),
-                    "context_available": str(primary.get("id")) in avail,
+                    "codec": primary.get("codec"), "group_name": primary.get("group_name"), "hit_and_run": is_hit_and_run_meta(decoded_meta),
+                    "exclusion_reason": primary.get("exclusion_reason"), "context_available": str(primary.get("id")) in avail,
                 })
     order = res_order if res_order is not None else set(resolution_order())
     preferred = [c for c in selectable if c.get("resolution") in order]

@@ -57,6 +57,13 @@ class MoviePilotClient:
         if (pub := tp.pop("publish_time", None)) and not tp.get("pubdate"):
             tp["pubdate"] = str(pub)
         tp.pop("detail_url", None)
+        is_hr = bool(tp.get("hit_and_run"))
+        tp["hit_and_run"] = is_hr
+        if is_hr:
+            labels = [str(lb).strip() for lb in (tp.get("labels") or []) if str(lb).strip()]
+            if not any(lb.casefold() == "hr" for lb in labels):
+                labels.append("HR")
+            tp["labels"] = labels
         async def add(by_id: bool) -> Any:
             body: dict[str, Any] = {"torrent_in": tp, "downloader": downloader, **({"media_source": "themoviedb", "media_id": str(tmdb_id)} if by_id else {})}
             return await self._request_json("POST", "/api/v1/download/add", json=body)
@@ -74,6 +81,14 @@ class MoviePilotClient:
             if media and to_int(media.get("tmdb_id")) == tmdb_id and str(media.get("type")) in {"电影", "movie"}:
                 return await add(False)
         return result
+    async def tag_torrent(self, torrent_hash: str, tags: list[str], downloader: str | None = None) -> bool:
+        clean_hash = str(torrent_hash or "").strip()
+        clean_tags = list(dict.fromkeys(str(t).strip() for t in tags if str(t).strip()))
+        if not clean_hash or not clean_tags or not self.base_url or not settings.mp_api_key:
+            return False
+        body: dict[str, Any] = {"tags": clean_tags, **({"downloader": downloader} if downloader else {})}
+        result = await self._request_json("PATCH", f"/api/v1/download/{clean_hash}", json=body)
+        return isinstance(result, dict) and result.get("success") is True
 def _recognition_titles(title: str, media_in: dict[str, Any]) -> list[str]:
     candidates, year = [title], re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", title)
     tail = title[year.end():].strip() if year else title

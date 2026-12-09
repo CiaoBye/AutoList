@@ -75,7 +75,7 @@ SitePayload = create_model(
     icon_url=(str, Field(default="", max_length=1_500_000)), proxy=(bool, True),
     limit_interval=(int | None, Field(default=None, ge=1)), limit_count=(int | None, Field(default=None, ge=1)),
     limit_gap=(int | None, Field(default=None, ge=0, le=3600)), enabled=(bool, True), search_enabled=(bool, False),
-    supplement_only=(bool, False), clear_api_key=(bool, False), clear_cookie=(bool, False), clear_rss_url=(bool, False),
+    supplement_only=(bool, False), hit_and_run=(bool, False), clear_api_key=(bool, False), clear_cookie=(bool, False), clear_rss_url=(bool, False),
 )
 PlaylistUpdatePayload = create_model("PlaylistUpdatePayload", name=(str, Field(min_length=1, max_length=120)))
 PlaylistOrderPayload = create_model("PlaylistOrderPayload", ids=(list[int], ...))

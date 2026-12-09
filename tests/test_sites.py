@@ -61,6 +61,7 @@ EXPECTED = {
     "tracker-c.example": (8, "Japanese Godfather: Conclusion", 43701292236, 1, "tt0077995", "get"),
     "tracker-b.example": (8, "The.Godfather.Part.II.1974.2160p", 86328842649, 2, None, "get"),
     "tracker-a.example": (8, "The Godfather Part III 1990 2160", 20229295964, 0, "tt0099674", "get"),
+    "tracker-r.example": (2, "The.Godfather.1972.1080p", 10737418240, 14, "tt0068646", "get"),
 }
 
 
@@ -97,6 +98,44 @@ class RealPageTests(unittest.TestCase):
         base = "https://tracker-c.example/"
         first = parse_page(fixture("tracker-c.example"), profile_for(base), base, now=NOW)[0]
         self.assertIn("日本的首领", first.description)
+
+    def test_hit_and_run_detection_across_parsers(self) -> None:
+        r_rows = parse_page(fixture("tracker-r.example"), profile_for("https://tracker-r.example/"), "https://tracker-r.example/", now=NOW)
+        self.assertEqual([row.hit_and_run for row in r_rows], [True, False])
+
+        # 全站 H&R（alt_layout）默认全部为 True；同页中的 hover_hr class 与 HDR10 在普通站点不能误判。
+        alt_base = f"https://{ALT_HOST}/"
+        alt_profile = profile_for(alt_base)
+        self.assertTrue(all(row.hit_and_run for row in parse_page(fixture(ALT_SAMPLE), alt_profile, alt_base, now=NOW)))
+        self.assertFalse(any(row.hit_and_run for row in parse_page(fixture(ALT_SAMPLE), profile_for("https://nexus.example/"), "https://nexus.example/", now=NOW)))
+        self.assertFalse(any(row.hit_and_run for row in parse_page(fixture(ALT_SAMPLE), alt_profile, alt_base, now=NOW, site_hit_and_run=False)))
+        self.assertTrue(all(row.hit_and_run for row in parse_page(fixture("tracker-r.example"), profile_for("https://tracker-r.example/"), "https://tracker-r.example/", now=NOW, site_hit_and_run=True)))
+
+        html = """<table class="torrents"><tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=1">A.2020.1080p</a><img src="pic/hr.png" title="HR"></td></tr></table></td>
+            <td><a href="download.php?id=1">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=2">B.2020.1080p</a><span class="tags">H&amp;R</span></td></tr></table></td>
+            <td><a href="download.php?id=2">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=3">C.2020.1080p</a><span class="tags">HDR10</span></td></tr></table></td>
+            <td><a href="download.php?id=3">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr></table>"""
+        inline = parse_page(html, profile_for("https://nexus.example/"), "https://nexus.example/", now=NOW)
+        self.assertEqual([row.hit_and_run for row in inline], [True, True, False])
+
+        api_rows = parse_results({"data": [
+            {"id": 1, "name": "A 2020", "size": 100, "hr": 1},
+            {"id": 2, "name": "B 2020", "size": 100, "hr": "1"},
+            {"id": 3, "name": "C 2020", "size": 100, "hr": True},
+            {"id": 4, "name": "D 2020", "size": 100, "hr": 0},
+            {"id": 5, "name": "E 2020", "size": 100},
+        ]}, f"https://www.{API_HOST}/")
+        self.assertEqual([row.hit_and_run for row in api_rows], [True, True, True, False, False])
+
+        mteam = MTeamClient()
+        self.assertTrue(mteam._parse_row({"id": "1", "name": "M1", "size": 100, "status": {"hr": True}}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
+        self.assertTrue(mteam._parse_row({"id": "2", "name": "M2", "size": 100, "labelsNew": ["HR"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
+        self.assertFalse(mteam._parse_row({"id": "3", "name": "M3", "size": 100, "labelsNew": ["HDR10"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
 
 
 class ProfileTests(unittest.TestCase):
@@ -1229,3 +1268,17 @@ class CookieCloudFailureMessageTests(unittest.IsolatedAsyncioTestCase):
                 await cookiecloud.fetch_cookiecloud()
         self.assertNotIn(key, str(raised.exception.detail))
         self.assertIn("503", str(raised.exception.detail))
+
+
+class SiteHitAndRunSettingTests(IsolatedAppTestCase):
+    async def test_site_hit_and_run_setting_and_alt_default(self) -> None:
+        created_ttg = await add_site(SitePayload(name="TTG", adapter="nexusphp", base_url=f"https://{ALT_HOST}/"))
+        self.assertTrue(created_ttg["hit_and_run"])
+        created_normal = await add_site(SitePayload(name="普通站", adapter="nexusphp", base_url="https://normal.example/"))
+        self.assertFalse(created_normal["hit_and_run"])
+        updated = await update_site(created_normal["id"], SitePayload(
+            name="普通站", adapter="nexusphp", base_url="https://normal.example/", hit_and_run=True,
+        ))
+        self.assertTrue(updated["hit_and_run"])
+        listed = {row["id"]: row["hit_and_run"] for row in await sites()}
+        self.assertTrue(listed[created_normal["id"]])

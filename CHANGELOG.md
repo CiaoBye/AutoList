@@ -2,6 +2,19 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.23 - 2026-12-09
+
+### 新增
+
+- **下载前 H&R 鉴定、前端徽标与自动打标**：
+  - **站点解析与全站 H&R 开关**：在 NexusPHP 列表解析、官方 API 站点与 M-Team 解析中识别单种 H&R 标识（如 `hitandrun` / `HR` 图标、class 与 API `hr` 字段，过滤 `hover_hr` 与 `HDR10` 误判）；在站点模型（`pt_sites.hit_and_run`）与「馆务 → 站点」编辑表单新增「全站 H&R」开关，并通过数据库迁移 v22 为 `totheglory.im` 默认启用。
+  - **候选透传与界面标识**：搜索结果与候选详情、被排除候选、待入馆清单及「在途」列表统一透传 `hit_and_run` 并展示醒目的 `HR` 徽标；仅作鉴定提醒，不拦截或排除 H&R 资源。
+  - **MoviePilot 透传与 Transmission 补打 `HR` 标签**：提交下载请求在 `torrent_in` 中传入 `hit_and_run` 并附加 `HR` 标签，提交成功落库 `download_history.hit_and_run`，随即调用 MoviePilot `PATCH /api/v1/download/{hashString}` 为对应 Transmission 任务追加 `HR` 标签；定期同步在 `sync.py` 对遗漏 `HR` 标签的活跃 H&R 任务做幂等补打，「在途」识别 `HR` 标签且不将其误认为站点名。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（546 个，含新增脱敏站点样本 `tracker-r.example.html` 与 H&R 迁移 / 搜索 / 提交 / 同步回归测试）、`npm run build`（含 `tsc --noEmit`）、Playwright 冒烟测试（`PW_CHANNEL=chrome`，8/8 通过）与 `git diff --check` 全部通过。
+
 ## 3.22 - 2026-12-07
 
 ### 优化

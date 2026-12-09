@@ -5,10 +5,13 @@ from typing import Any
 from ..util import rows_to_dicts, utc_now
 def submitted_films(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return rows_to_dicts(conn.execute(
-        "SELECT h.submission_hash,h.torrent_name,h.site_name AS submitted_site,p.* FROM download_history h "
+        "SELECT h.submission_hash,h.torrent_name,h.site_name AS submitted_site,h.hit_and_run AS submitted_hit_and_run,p.* FROM download_history h "
         "LEFT JOIN candidates c ON c.id=h.candidate_id JOIN playlist_items p ON p.id=COALESCE(h.playlist_item_id,c.playlist_item_id) "
         "WHERE h.success=1 ORDER BY h.id DESC"
     ).fetchall())
+def submitted_hr_hashes(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT submission_hash FROM download_history WHERE success=1 AND hit_and_run=1 AND submission_hash IS NOT NULL").fetchall()
+    return {h for r in rows if (h := str(r[0]).strip().casefold())}
 def films_by_tmdb(conn: sqlite3.Connection, tmdb_ids: list[int]) -> dict[int, dict[str, Any]]:
     if not tmdb_ids:
         return {}

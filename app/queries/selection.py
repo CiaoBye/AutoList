@@ -20,7 +20,7 @@ def same_release_selected(conn: sqlite3.Connection, playlist_item_id: int, site_
     ).fetchone() is not None
 def selection_items(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return rows_to_dicts(conn.execute(
-        "SELECT c.id, c.title, c.site_name, c.size, c.resolution, p.library_state, c.detail_url, p.original_title, p.rank_no, "
+        "SELECT c.id, c.title, c.site_name, c.size, c.resolution, c.metadata_json, p.library_state, c.detail_url, p.original_title, p.rank_no, "
         "p.chinese_title, p.tmdb_title, p.tmdb_original_title, p.tmdb_year, p.year, p.id AS playlist_item_id, p.imdb_id, p.tmdb_id, p.tmdb_imdb_id "
         "FROM selection_items sel JOIN candidates c ON c.id=sel.candidate_id JOIN playlist_items p ON p.id=c.playlist_item_id ORDER BY sel.selected_at"
     ).fetchall())
@@ -45,12 +45,13 @@ def failure_recorded(conn: sqlite3.Connection, candidate_id: str, message: str) 
     return conn.execute("SELECT 1 FROM download_history WHERE candidate_id=? AND success=0 AND message=? LIMIT 1", (candidate_id, message)).fetchone() is not None
 def record_submission(
     conn: sqlite3.Connection, candidate: sqlite3.Row, *, snapshot_json: str, resource_key: str, success: bool, message: str | None, submission_hash: str | None = None,
+    hit_and_run: bool = False,
 ) -> None:
     conn.execute(
-        "INSERT INTO download_history(candidate_id,playlist_item_id,playlist_item_snapshot_json,resource_key,title,torrent_name,site_name,submission_hash,success,message,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO download_history(candidate_id,playlist_item_id,playlist_item_snapshot_json,resource_key,title,torrent_name,site_name,submission_hash,hit_and_run,success,message,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         (candidate["id"], candidate["playlist_item_id"], snapshot_json, resource_key, candidate["playlist_original_title"],
-         candidate["title"], candidate["site_name"], submission_hash, int(success), message, utc_now()),
+         candidate["title"], candidate["site_name"], submission_hash, int(hit_and_run), int(success), message, utc_now()),
     )
 def mark_submitted(conn: sqlite3.Connection, candidate_id: str) -> None:
     remove_from_selection(conn, candidate_id)

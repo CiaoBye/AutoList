@@ -44,6 +44,10 @@ _RE_REL_UNITS = ((re.compile(r"(\d+)\s*年"), 365), (re.compile(r"(\d+)\s*月"),
 _RE_RECENT_TIME = re.compile(r"\d+\s*(?:时|小时|分)")
 _RE_FREE_TEXT = re.compile(r"(?:^|[\s_/.-])(freeleech|free)(?:[\s_/.-]|$)", re.I)
 _RE_DL_HREF = re.compile(r"download\.php\?[^\"'\s<>]+")
+_RE_HR_CLASS = re.compile(r"(?:^|\s)(?:hit[-_]?and[-_]?run|ico[-_]?hr|hr[-_]?tag|tag[-_]?hr|torrent[-_]?hr|hr)(?=\s|$)", re.I)
+_RE_HR_SRC = re.compile(r"(?:hit[-_]?and[-_]?run|ico[-_]?hr|/(?:hr|hitandrun)\.(?:gif|png|jpe?g|svg|webp)(?:[?#]|$))", re.I)
+_RE_HR_LABEL = re.compile(r"[\[\(【]?\s*(?:h\s*&\s*r|hit\s*(?:&|and)?\s*run|hr)\s*[\]\)】]?[：:]?", re.I)
+_HR_BADGE_TAGS = frozenset({"span", "font", "b", "strong", "i", "em", "small", "label", "div"})
 _XP_CELLS, _XP_TD, _XP_TH_OR_COLHEAD = etree.XPath("./td|./th"), etree.XPath("./td"), etree.XPath("./th|./td[contains(@class,'colhead')]")
 _XP_LINKS, _XP_HREFS, _XP_FORMS = etree.XPath(".//a[@href]"), etree.XPath(".//a/@href"), etree.XPath(".//form[@action]")
 _XP_TITLES, _XP_CLASSES = etree.XPath(".//@title"), etree.XPath(".//@class")
@@ -133,7 +137,24 @@ def _promotion(row: Any) -> tuple[float, float, list[str]]:
         down, up = (0.0, 1.0) if (("free" in attrs or "FREE" in attrs or "Free" in attrs) and _RE_FREE_TEXT.search(attrs)) else (1.0, 1.0)
     labels = (["FREE"] if down == 0 else ([f"{int(down * 100)}%"] if down < 1 else [])) + ([f"{up:g}X"] if up > 1 else [])
     return down, up, labels
-def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime | None = None) -> list[Torrent]:
+def _hit_and_run(row: Any, site_hr: bool = False) -> bool:
+    if site_hr:
+        return True
+    for el in row.iter():
+        if el is row:
+            continue
+        if (cls := (el.get("class") or "").strip()) and _RE_HR_CLASS.search(cls):
+            return True
+        if el.tag == "img" and (src := (el.get("src") or "").strip()) and _RE_HR_SRC.search(src):
+            return True
+        if el.tag != "a":
+            if any((val := (el.get(attr) or "").strip()) and _RE_HR_LABEL.fullmatch(val) for attr in ("alt", "title")):
+                return True
+            if el.tag in _HR_BADGE_TAGS and el.find(".//a") is None:
+                if (txt := _text(el)) and len(txt) <= 16 and _RE_HR_LABEL.fullmatch(txt):
+                    return True
+    return False
+def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime | None = None, site_hit_and_run: bool | None = None) -> list[Torrent]:
     now, document = now or datetime.now(), lxml.html.fromstring(html)
     detail_re, dl_re = profile.detail_regex, profile.download_regex
     tables = _css_xpath(profile.list_selector)(document)
@@ -147,6 +168,7 @@ def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime 
     if header is None and rows and not any(detail_re.search(h) for h in _XP_HREFS(rows[0])):
         header = rows[0]
     columns = _header_columns(header, profile) if header is not None else {}
+    site_hr = profile.hit_and_run if site_hit_and_run is None else site_hit_and_run
     results, has_seeders_col = {}, "seeders" in columns or "peers" in columns
     for row in rows:
         if row is header:
@@ -195,6 +217,7 @@ def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime 
             seeders=seeders, leechers=leechers, grabs=grabs, publish_time=_publish_time(time_cell, now) if time_cell is not None else None,
             download_factor=down, upload_factor=up, imdb_id=imdb, download_method=method, labels=labels,
             promotion_until=_promotion_until(row) if down < 1 or up > 1 else None,
+            hit_and_run=_hit_and_run(row, site_hr),
         )
         if (cur := results.get(torrent.download_url)) is None or torrent.size > cur.size:
             results[torrent.download_url] = torrent

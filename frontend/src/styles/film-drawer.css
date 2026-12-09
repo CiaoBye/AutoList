@@ -39,6 +39,7 @@ a.candidate-name:hover, a.candidate-site-name:hover { color: var(--accent); text
 .tag { display: inline-flex; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-s); background: var(--wash); color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tag-best { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .tag-free { background: var(--st-in_library-bg); color: var(--st-in_library-fg); font-weight: 700; }
+.tag-hr { background: var(--issue-bg); color: var(--issue-fg); font-weight: 700; }
 .history-list { margin: 0; padding: 0; list-style: none; }
 .history-list li { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) 0 var(--space-3) var(--space-4); border-left: 2px solid var(--line-strong); font-size: var(--fs-s); }
 .history-list li + li { margin-top: var(--space-2); }

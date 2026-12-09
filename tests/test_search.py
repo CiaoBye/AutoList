@@ -1244,3 +1244,47 @@ class RecognizedTitleSearchTests(IsolatedAppTestCase):
         with connect() as conn:
             rows = conn.execute("SELECT eligibility,exclusion_reason FROM candidates WHERE task_id=?", (task_id,)).fetchall()
         self.assertEqual([(row["eligibility"], row["exclusion_reason"]) for row in rows], [("eligible", None)])
+
+
+class HitAndRunCandidateTests(IsolatedAppTestCase):
+    async def test_hit_and_run_is_preserved_without_excluding_candidates(self) -> None:
+        from app.api.films import film_detail
+        from app.api.selection import selection
+        from app.queries.selection import add_to_selection
+
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,created_at) VALUES('HR片单',?)", (utc_now(),)).lastrowid)
+            item_id = to_int(conn.execute(
+                "INSERT INTO playlist_items(playlist_id,rank_no,original_title,year,tmdb_id,tmdb_title,library_state) VALUES(?,1,'Heat',1995,949,'盗火线','not_found')",
+                (playlist_id,),
+            ).lastrowid)
+            site_id = to_int(conn.execute("INSERT INTO pt_sites(name,adapter,created_at) VALUES('Alpha','torznab',?)", (utc_now(),)).lastrowid)
+            task_id = to_int(conn.execute(
+                "INSERT INTO search_tasks(playlist_id,range_start,range_end,status,total,created_at,updated_at) VALUES(?,1,1,'queued',1,?,?)",
+                (playlist_id, utc_now(), utc_now()),
+            ).lastrowid)
+
+        async def search_site(task, item, site, clients, semaphore, queries, **_kwargs):
+            return site, [
+                {"title": "Heat.1995.1080p.BluRay.x265-FRDS", "site_name": "Alpha", "size": 1000000000, "seeders": 20, "hit_and_run": True, "enclosure": "https://alpha.example/dl/1"},
+                {"title": "Heat.1995.2160p.UHD.BluRay.x265-CHD", "site_name": "Alpha", "size": 25000000000, "seeders": 5, "hit_and_run": False, "enclosure": "https://alpha.example/dl/2"},
+            ], None, 1, None
+
+        with patch("app.services.search.recognize_item", new=AsyncMock(return_value={"id": 949, "title": "盗火线", "original_title": "Heat", "release_date": "1995-12-15"})), \
+             patch("app.services.search.library_details", new=AsyncMock(return_value=("not_found", None, None))), \
+             patch("app.services.search.search_one_site", new=search_site):
+            await run_search(task_id)
+
+        detail = await film_detail(item_id)
+        by_title = {c["title"]: c for c in detail["candidates"]}
+        self.assertEqual(len(by_title), 2)
+        self.assertTrue(by_title["Heat.1995.1080p.BluRay.x265-FRDS"]["hit_and_run"])
+        self.assertTrue(by_title["Heat.1995.1080p.BluRay.x265-FRDS"]["site_options"][0]["hit_and_run"])
+        self.assertFalse(by_title["Heat.1995.2160p.UHD.BluRay.x265-CHD"]["hit_and_run"])
+        # 加入待入馆清单后，/api/selection 也透传 hit_and_run。
+        with connect() as conn:
+            add_to_selection(conn, by_title["Heat.1995.1080p.BluRay.x265-FRDS"]["id"])
+        tray = await selection()
+        self.assertEqual(len(tray), 1)
+        self.assertTrue(tray[0]["hit_and_run"])
+        self.assertEqual(site_id > 0, True)

@@ -286,6 +286,11 @@
             ],
             "title": "Group Name"
           },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -1225,6 +1230,11 @@
             "title": "Hash",
             "type": "string"
           },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
+            "type": "boolean"
+          },
           "leechers": {
             "title": "Leechers",
             "type": "integer"
@@ -1516,6 +1526,11 @@
               }
             ],
             "title": "Group Name"
+          },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -4629,6 +4644,11 @@
             "title": "Downloading",
             "type": "boolean"
           },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4842,6 +4862,11 @@
           },
           "enabled": {
             "title": "Enabled",
+            "type": "integer"
+          },
+          "hit_and_run": {
+            "default": 0,
+            "title": "Hit And Run",
             "type": "integer"
           },
           "icon_endpoint": {
@@ -5372,6 +5397,11 @@
             ],
             "title": "Free Until"
           },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -5503,6 +5533,11 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
+            "type": "boolean"
+          },
           "icon_url": {
             "default": "",
             "maxLength": 1500000,
@@ -5608,6 +5643,11 @@
           },
           "enabled": {
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "hit_and_run": {
+            "default": false,
+            "title": "Hit And Run",
             "type": "boolean"
           },
           "id": {

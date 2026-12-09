@@ -1210,3 +1210,92 @@ class SeriesInDownloadsTests(IsolatedAppTestCase):
         item = page["items"][0]
         self.assertEqual((item["media_type"], item["film_id"], item["film_title"], item["film_year"]), ("tv", None, "黑道家族", 1999))
         self.assertTrue(item["poster_url"])
+
+
+class HitAndRunSubmissionAndSyncTests(IsolatedAppTestCase):
+    async def test_moviepilot_download_passes_hr_and_submission_tags_torrent(self) -> None:
+        import httpx
+
+        from app.api.selection import submit_selection
+        from app.clients.moviepilot import MoviePilotClient
+        from app.services.sync import sync_hr_tags
+
+        client = MoviePilotClient()
+        captured_payloads: list[dict] = []
+
+        async def fake_post(_client: object, _method: str, path: str, **kwargs):
+            captured_payloads.append(kwargs["json"])
+            return httpx.Response(200, json={"success": True, "data": {"download_id": "abc123" + "0" * 34}}, request=httpx.Request("POST", f"http://mp.example{path}"))
+
+        torrent_in = {"title": "Heat.1995.1080p.BluRay", "site_name": "Alpha", "enclosure": "https://alpha.example/dl/1", "hit_and_run": True, "labels": ["Existing"]}
+        with patch.object(settings, "mp_base_url", "http://mp.example:3000"), patch.object(settings, "mp_api_key", "key"), \
+             patch("app.clients.moviepilot.safe_request", new=AsyncMock(side_effect=fake_post)):
+            await client.download({"tmdb_id": 949, "tmdb_year": 1995, "tmdb_title": "盗火线"}, torrent_in)
+        self.assertTrue(captured_payloads[0]["torrent_in"]["hit_and_run"])
+        self.assertEqual(captured_payloads[0]["torrent_in"]["labels"], ["Existing", "HR"])
+        self.assertEqual(torrent_in["labels"], ["Existing"])
+
+        from app.state import remember_raw_candidate
+
+        hr_hash = "d" * 40
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,created_at) VALUES('HR单',?)", (utc_now(),)).lastrowid)
+            item_id = to_int(conn.execute("INSERT INTO playlist_items(playlist_id,rank_no,original_title,year,tmdb_id,tmdb_title) VALUES(?,1,'Heat',1995,949,'盗火线')", (playlist_id,)).lastrowid)
+            conn.execute("INSERT INTO pt_sites(name,adapter,created_at) VALUES('Alpha','torznab',?)", (utc_now(),))
+            task_id = to_int(conn.execute("INSERT INTO search_tasks(playlist_id,range_start,range_end,status,total,created_at,updated_at) VALUES(?,1,1,'done',1,?,?)", (playlist_id, utc_now(), utc_now())).lastrowid)
+            conn.execute(
+                """INSERT INTO candidates(id,task_id,playlist_item_id,candidate_index,title,site_name,group_tier,ranking,eligibility,metadata_json,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                ("cand-hr", task_id, item_id, 0, "Heat.1995.1080p.BluRay", "Alpha", 1, 100, "eligible", json.dumps({"hit_and_run": True}), utc_now()),
+            )
+            conn.execute("INSERT INTO selection_items(candidate_id,selected_at) VALUES(?,?)", ("cand-hr", utc_now()))
+        remember_raw_candidate("cand-hr", {
+            "media": {"id": 949, "tmdb_id": 949, "title": "盗火线"},
+            "torrent": {"title": "Heat.1995.1080p.BluRay", "site_name": "Alpha", "enclosure": "https://alpha.example/dl/1", "hit_and_run": True},
+            "tmdb_id": 949,
+        })
+
+        with patch.object(settings, "mp_base_url", "http://mp.example:3000"), patch.object(settings, "mp_api_key", "key"), \
+             patch("app.api.selection.downloads_for_submit", new=AsyncMock(return_value=[])), \
+             patch("app.api.selection.library_details", new=AsyncMock(return_value=("not_found", None, None))), \
+             patch("app.api.selection.MoviePilotClient.transmission_downloader", new=AsyncMock(return_value="Transmission")), \
+             patch("app.api.selection.MoviePilotClient.download", new=AsyncMock(return_value={"success": True, "data": {"download_id": hr_hash}})), \
+             patch("app.api.selection.MoviePilotClient.tag_torrent", new=AsyncMock(return_value=False)) as tag_mock:
+            res = await submit_selection()
+        self.assertEqual(res["submitted"], 1)
+        tag_mock.assert_awaited_once_with(hr_hash, ["HR"], downloader="Transmission")
+        with connect() as conn:
+            row = conn.execute("SELECT hit_and_run FROM download_history WHERE submission_hash=?", (hr_hash,)).fetchone()
+        self.assertEqual(row["hit_and_run"], 1)
+
+        # tag_torrent 首次失败后，sync_hr_tags 会对缺少 HR 标签的活跃种子幂等补打，已有 HR 标签的跳过。
+        already_hash = "e" * 40
+        with patch.object(settings, "mp_base_url", "http://mp.example:3000"), patch.object(settings, "mp_api_key", "key"), \
+             patch("app.services.sync.MoviePilotClient.transmission_downloader", new=AsyncMock(return_value="Transmission")), \
+             patch("app.services.sync.MoviePilotClient.tag_torrent", new=AsyncMock(return_value=True)) as sync_tag:
+            await sync_hr_tags([
+                {"hashString": hr_hash, "labels": ["MOVIEPILOT"]},
+                {"hashString": already_hash, "labels": ["MOVIEPILOT", "HR"]},
+            ])
+        sync_tag.assert_awaited_once_with(hr_hash, ["HR"], downloader="Transmission")
+
+    async def test_downloads_overview_exposes_hr_and_skips_hr_as_site_name(self) -> None:
+        from app.services.downloads import downloads_overview
+
+        h1, h2 = "1" * 40, "2" * 40
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO download_history(title,torrent_name,submission_hash,hit_and_run,success,created_at) VALUES(?,?,?,?,1,?)",
+                ("Heat", "Heat.1995.1080p", h2, 1, utc_now()),
+            )
+        torrents = [
+            {"hashString": h1, "name": "Tor1", "status": 6, "percentDone": 1, "labels": ["MOVIEPILOT", "HR", "Alpha"]},
+            {"hashString": h2, "name": "Heat.1995.1080p", "status": 6, "percentDone": 1, "labels": ["MOVIEPILOT", "Beta"]},
+        ]
+        overview = AsyncMock(return_value={"torrents": torrents, "download_bps": 0, "upload_bps": 0, "free_bytes": None})
+        with patch.object(settings, "tr_base_url", "http://tr.example:9091"), patch.object(settings, "mp_base_url", ""), \
+             patch("app.services.downloads.TransmissionClient.overview", new=overview):
+            page = await downloads_overview()
+        by_hash = {item["hash"]: item for item in page["items"]}
+        self.assertEqual((by_hash[h1]["hit_and_run"], by_hash[h1]["site"]), (True, "Alpha"))
+        self.assertEqual((by_hash[h2]["hit_and_run"], by_hash[h2]["site"]), (True, "Beta"))

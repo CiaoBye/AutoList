@@ -39,6 +39,7 @@ class TorznabClient:
                 "enclosure": enc.attrib.get("url") if enc is not None else item.findtext("link"),
                 "size": to_int(attrs.get("size") or item.findtext("size") or 0), "seeders": to_int(attrs.get("seeders") or 0),
                 "publish_time": item.findtext("pubDate"), "detail_url": item.findtext("link"), "labels": [],
+                "hit_and_run": bool(site.get("hit_and_run")),
             })
         return results
 class RSSClient:
@@ -69,7 +70,8 @@ class RSSClient:
                 "title": t_title or "未知资源", "site_name": site["name"], "enclosure": link,
                 "size": to_int((enc.attrib.get("length") if enc is not None else "0") or 0), "seeders": 0,
                 "publish_time": item.findtext("pubDate") or item.findtext("{*}published") or item.findtext("{*}updated"),
-                "labels": [], "site_cookie": site.get("cookie") or "", "site_ua": headers["User-Agent"],
+                "labels": [], "hit_and_run": bool(site.get("hit_and_run")),
+                "site_cookie": site.get("cookie") or "", "site_ua": headers["User-Agent"],
             })
         return results
     async def check(self, site: dict[str, Any]) -> dict[str, Any]:
@@ -113,11 +115,15 @@ class MTeamClient:
         durl = next((row.get(k) for k in ("detailUrl", "torrentUrl", "url", "link") if row.get(k) not in (None, "")), None)
         if not durl and row.get("id") is not None:
             durl = f"{self.api_base(site)}/details.php?id={row.get('id')}"
+        hit_and_run = bool(
+            site.get("hit_and_run") or row.get("hr") or status.get("hr")
+            or any(str(lb).strip().casefold() in {"hr", "h&r"} for lb in (row.get("labelsNew") or ()))
+        )
         return {
             "title": row.get("name") or "未知资源", "description": row.get("smallDescr"), "site_name": site["name"],
             "size": to_int(row.get("size") or 0), "seeders": to_int(status.get("seeders") or 0), "leechers": to_int(status.get("leechers") or 0),
             "enclosure": f"[{enc}]{self.api_base(site)}/api/torrent/genDlToken", "labels": labels, "volume_factor": factor,
-            "site_ua": site.get("user_agent") or f"AutoList/{APP_VERSION}", "publish_time": pub, "detail_url": durl,
+            "hit_and_run": hit_and_run, "site_ua": site.get("user_agent") or f"AutoList/{APP_VERSION}", "publish_time": pub, "detail_url": durl,
         }
     async def search(self, site: dict[str, Any], title: str, imdb_id: str | None = None) -> list[dict[str, Any]]:
         kw, proxy = f"https://www.imdb.com/title/{imdb_id}/" if imdb_id else title, site_proxy(site)

@@ -483,7 +483,7 @@ async def run_search(task_id: int) -> None:
             meta = secret_free({
                 "description": torrent.get("description"), "labels": torrent.get("labels", []), "volume_factor": torrent.get("volume_factor"),
                 "promotion_until": torrent.get("promotion_until"), "publish_time": first_value(torrent, ("pubdate", "publish_time")),
-                "source": an["source"], "profile_label": an.get("profile_label"),
+                "hit_and_run": bool(torrent.get("hit_and_run")), "source": an["source"], "profile_label": an.get("profile_label"),
             })
             fp = resource_fingerprint(title, first_value(torrent, ("size", "size_bytes")))
             if (first_value(torrent, ("site_name", "site")), fp) in picked_keys:

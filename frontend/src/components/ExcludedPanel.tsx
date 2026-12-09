@@ -36,6 +36,7 @@ export function ExcludedPanel({ summary, count, candidates, nextSearchAt, busy, 
                   <span class="candidate-head"><ReleaseTitle className="candidate-name" title={c.title} url={c.detail_url} /></span>
                   <span class="candidate-meta">
                     <ReleaseFacts siteName={c.site_name} size={c.size} seeders={c.seeders} publishDate={c.publish_date} />
+                    {c.hit_and_run ? <span class="tag tag-hr" title="存在 H&R 保种要求，下载后需达标方可撤种">HR</span> : null}
                     {c.exclusion_reason ? <span class="candidate-reason">{c.exclusion_reason}</span> : null}
                   </span>
                 </div>

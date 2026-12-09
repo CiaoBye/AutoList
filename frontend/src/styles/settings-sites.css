@@ -47,6 +47,7 @@
 .site-card-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .site-tag { padding: 1px var(--space-2); border-radius: var(--radius-s); background: var(--wash); color: var(--muted); font-size: var(--fs-xs); }
 .site-tag.is-accent { background: var(--st-searching-bg); color: var(--st-searching-fg); }
+.site-tag.is-warn { background: var(--issue-bg); color: var(--issue-fg); font-weight: 700; }
 .site-card-traffic { display: flex; flex-direction: column; gap: var(--space-2); }
 .site-meter { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; font-size: var(--fs-s); }
 .site-meter small { color: var(--muted); }

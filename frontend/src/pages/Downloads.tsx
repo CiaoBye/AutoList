@@ -69,6 +69,7 @@ function DownloadRow({ item }: { item: DownloadItem }) {
         {!done ? <span class="transfer-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.percent} aria-label="下载进度"><span style={{ width: `${Math.min(100, Math.max(0, item.percent))}%` }} /></span> : null}
         <span class="download-facts">
           {item.site ? <span class="download-site">{item.site}</span> : null}
+          {item.hit_and_run ? <span class="tag tag-hr" title="存在 H&R 保种要求，需达标方可退场">HR</span> : null}
           <span class="mono">{facts.join(" · ")}</span>
           {item.added_at ? <span class="muted">添加于 {formatTime(item.added_at)}</span> : null}
         </span>

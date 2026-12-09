@@ -15,6 +15,7 @@ from ..database import connect
 from ..logs import event_logger
 from ..outbound import safe_request, validate_outbound_url
 from ..security import safe_error, sanitize_sensitive_text
+from ..sites import profile_for
 from ..util import to_int, utc_now
 from .cookiecloud import cookiecloud_configured, pull_cookiecloud, with_cookie_refresh
 from .site_pause import resume_after_check
@@ -219,10 +220,10 @@ async def sync_sites_from_moviepilot() -> dict[str, Any]:
             adapter = resolve_site_adapter(raw_url, rss_url, cookie=cookie, from_moviepilot=True)
             try:
                 site_id = conn.execute(
-                    "INSERT INTO pt_sites(name,adapter,base_url,api_key,cookie,user_agent,priority,timeout_seconds,rss_url,icon_url,proxy,enabled,search_enabled,created_at,cookie_updated_at,cookie_source) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,'',1,?,1,?,?,?)",
+                    "INSERT INTO pt_sites(name,adapter,base_url,api_key,cookie,user_agent,priority,timeout_seconds,rss_url,icon_url,proxy,enabled,search_enabled,hit_and_run,created_at,cookie_updated_at,cookie_source) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,'',1,?,1,?,?,?,?)",
                     (site_name, adapter, raw_url, api_key, cookie, ua or f"AutoList/{APP_VERSION}", priority, timeout, rss_url,
-                     1 if s.get("is_active", True) else 0, utc_now(), utc_now() if cookie else None, "moviepilot" if cookie else None),
+                     1 if s.get("is_active", True) else 0, to_int(profile_for(raw_url, has_api_key=bool(api_key)).hit_and_run), utc_now(), utc_now() if cookie else None, "moviepilot" if cookie else None),
                 ).lastrowid
             except sqlite3.IntegrityError:
                 skipped.append(f"{site_name}（名称已存在）")

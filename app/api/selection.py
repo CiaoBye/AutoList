@@ -16,6 +16,7 @@ from ..queries import selection as queries
 from ..queries.sites import all_sites
 from ..responses import SelectionItem, SelectionToggled, SubmitResult, SubmitStatus
 from ..security import safe_error, sanitize_sensitive_text
+from ..services.candidates import _decode_meta_json, is_hit_and_run_meta
 from ..services.cookiecloud import with_cookie_refresh
 from ..services.history import long_stalled, playlist_item_snapshot
 from ..services.library import library_details
@@ -42,8 +43,9 @@ def _moviepilot_success(response: Any) -> bool:
 def _candidate_site(torrent: dict[str, Any], site_name: str, sites: list[dict[str, Any]]) -> dict[str, Any] | None:
     sid = to_int(torrent.get("_site_id") or 0)
     return next((s for s in sites if sid and to_int(s["id"]) == sid), None) or next((s for s in sites if str(s["name"]) == site_name), None)
-def _submission_torrent(torrent: dict[str, Any], site: dict[str, Any] | None) -> dict[str, Any]:
+def _submission_torrent(torrent: dict[str, Any], site: dict[str, Any] | None, *, hit_and_run: bool = False) -> dict[str, Any]:
     payload = dict(torrent)
+    payload["hit_and_run"] = bool(payload.get("hit_and_run") or hit_and_run)
     if site and str(site.get("adapter")) in COOKIE_ADAPTERS:
         payload["site_cookie"] = str(site.get("cookie") or "")
         payload["site_ua"] = str(site.get("user_agent") or payload.get("site_ua") or "")
@@ -113,6 +115,8 @@ async def selection() -> list[dict[str, Any]]:
         torrents = []
     active = [t for t in torrents if is_transmission_downloading(t) and not long_stalled(t)]
     for item in items:
+        raw_meta = item.pop("metadata_json", None)
+        item["hit_and_run"] = is_hit_and_run_meta(_decode_meta_json(raw_meta)) if raw_meta else False
         item["detail_url"] = safe_detail_url(item.get("detail_url"))
         item["context_available"] = item["id"] in raw_candidates
         item["downloading"] = bool(active) and item["library_state"] != "in_library" and _matches_active_torrent(item, _playlist_item_from_candidate(item, prefix=""), active)
@@ -234,6 +238,8 @@ async def submit_selection() -> dict[str, Any]:
                         forget_raw_candidate(cand["id"])
                         removed.append({"candidate_id": cand["id"], "title": cand["playlist_original_title"], "reason": SITE_DELETED_REASON})
                         continue
+                raw_meta = cand["metadata_json"] if "metadata_json" in cand.keys() else ""
+                is_hr = bool((raw.get("torrent") or {}).get("hit_and_run")) or (is_hit_and_run_meta(_decode_meta_json(raw_meta)) if raw_meta else False)
                 try:
                     if not raw.get("media"):
                         raise RuntimeError("缺少媒体信息，无法应用 MoviePilot 分类规则")
@@ -241,7 +247,7 @@ async def submit_selection() -> dict[str, Any]:
                         **raw["media"], "tmdb_id": cand["playlist_tmdb_id"] or raw["media"].get("tmdb_id"),
                         "tmdb_title": cand["playlist_tmdb_title"], "tmdb_original_title": cand["playlist_tmdb_original_title"], "tmdb_year": cand["playlist_tmdb_year"],
                     }
-                    response = await moviepilot.download(media, _submission_torrent(raw["torrent"], site), downloader=downloader)
+                    response = await moviepilot.download(media, _submission_torrent(raw["torrent"], site, hit_and_run=is_hr), downloader=downloader)
                     success = _moviepilot_success(response)
                     if not isinstance(response, dict):
                         message, submission_hash = "MoviePilot 返回格式无效，未确认提交成功", None
@@ -261,8 +267,17 @@ async def submit_selection() -> dict[str, Any]:
                             success, submission_hash, message = True, found, "MoviePilot 响应超时，已在 Transmission 里确认任务已添加"
                             known_hashes.add(found)
                             submitted_tasks.append({"candidate_id": cand["id"], "hash": submission_hash, "mode": "moviepilot"})
+                if success and is_hr and submission_hash:
+                    try:
+                        tagged = await moviepilot.tag_torrent(submission_hash, ["HR"], downloader=downloader)
+                    except Exception as exc:
+                        tagged = False
+                        event_logger().warning("moviepilot_hr_tag_failed", extra={"hash": submission_hash[:8], "error": safe_error(exc)})
+                    else:
+                        if not tagged:
+                            event_logger().warning("moviepilot_hr_tag_failed", extra={"hash": submission_hash[:8], "error": "MoviePilot 未确认写入 HR 标签"})
                 with connect() as conn:
-                    queries.record_submission(conn, cand, snapshot_json=json_value(item_snapshot), resource_key=resource_key, success=success, message=message, submission_hash=submission_hash)
+                    queries.record_submission(conn, cand, snapshot_json=json_value(item_snapshot), resource_key=resource_key, success=success, message=message, submission_hash=submission_hash, hit_and_run=is_hr)
                     if success:
                         queries.mark_submitted(conn, cand["id"])
                         completed += 1

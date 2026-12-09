@@ -19,7 +19,7 @@ class MigrationTests(IsolatedAppTestCase):
         self.assertEqual(SCHEMA_VERSION, max(versions))
 
     def test_only_steps_newer_than_the_database_run(self) -> None:
-        self.assertEqual([step.version for step in migrations.pending(15, before_schema=False)], [16, 17, 18, 19, 20, 21])
+        self.assertEqual([step.version for step in migrations.pending(15, before_schema=False)], [16, 17, 18, 19, 20, 21, 22])
         self.assertEqual([step.version for step in migrations.pending(12, before_schema=True)], [13])
         self.assertEqual(migrations.pending(SCHEMA_VERSION, before_schema=False), [])
 
@@ -34,7 +34,7 @@ class MigrationTests(IsolatedAppTestCase):
         with patch.object(migrations, "MIGRATIONS", steps):
             initialize()
             initialize()
-        self.assertEqual(calls, [18, 19, 20, 21])
+        self.assertEqual(calls, [18, 19, 20, 21, 22])
 
     def test_existing_database_gets_new_tables_on_startup(self) -> None:
         # 新表（如下载页的种子识别缓存 torrent_media）由建表语句在启动时补上，不需要迁移步骤。
@@ -228,3 +228,15 @@ class DatabaseMaintenanceTests(SeededPlaylistTestCase):
                 "SELECT status FROM search_tasks WHERE playlist_id=? ORDER BY range_start", (self.playlist_id,),
             ).fetchall()
         self.assertEqual([row["status"] for row in rows], ["archived", "archived", "failed"])
+
+    def test_migration_22_sets_site_wide_hr_for_ttg_and_defaults_history(self) -> None:
+        with connect() as conn:
+            conn.execute("INSERT INTO pt_sites(name,adapter,base_url,created_at) VALUES('TTG','nexusphp','https://totheglory.im/',?)", (utc_now(),))
+            conn.execute("INSERT INTO pt_sites(name,adapter,base_url,created_at) VALUES('Other','nexusphp','https://other.example/',?)", (utc_now(),))
+            conn.execute("PRAGMA user_version=21")
+        initialize()
+        with connect() as conn:
+            flags = {row["name"]: row["hit_and_run"] for row in conn.execute("SELECT name,hit_and_run FROM pt_sites")}
+            hist_cols = {row["name"] for row in conn.execute("PRAGMA table_info(download_history)")}
+        self.assertEqual(flags, {"TTG": 1, "Other": 0})
+        self.assertIn("hit_and_run", hist_cols)

@@ -31,19 +31,19 @@ const parseLabel = (s: Site) => (s.adapter === "nexusphp" ? PROFILE_LABELS[s.pro
 const officialApi = (s: Site) => s.adapter === "nexusphp" && s.profile === "official_api_site";
 interface SiteForm {
   name: string; base_url: string; api_key: string; cookie: string; user_agent: string; priority: string; timeout_seconds: string;
-  rss_url: string; icon_url: string; proxy: boolean; enabled: boolean; search_enabled: boolean; supplement_only: boolean;
+  rss_url: string; icon_url: string; proxy: boolean; enabled: boolean; search_enabled: boolean; supplement_only: boolean; hit_and_run: boolean;
   limit_interval: string; limit_count: string; limit_gap: string;
 }
 type Secrets = { cookie: string; api_key: string; rss_url: string };
 const emptyForm = (): SiteForm => ({
   name: "", base_url: "", api_key: "", cookie: "", user_agent: "", priority: "100", timeout_seconds: "30",
-  rss_url: "", icon_url: "", proxy: true, enabled: true, search_enabled: true, supplement_only: false, limit_interval: "", limit_count: "", limit_gap: "",
+  rss_url: "", icon_url: "", proxy: true, enabled: true, search_enabled: true, supplement_only: false, hit_and_run: false, limit_interval: "", limit_count: "", limit_gap: "",
 });
 const formFromSite = (s: Site): SiteForm => ({
   name: s.name, base_url: s.base_url, api_key: "", cookie: "", user_agent: s.user_agent || "",
   priority: String(s.priority ?? 100), timeout_seconds: String(s.timeout_seconds ?? 30), rss_url: "",
   icon_url: s.icon_url && !s.icon_url.startsWith("data:") ? s.icon_url : "", proxy: Boolean(s.proxy),
-  enabled: Boolean(s.enabled), search_enabled: Boolean(s.search_enabled), supplement_only: Boolean(s.supplement_only),
+  enabled: Boolean(s.enabled), search_enabled: Boolean(s.search_enabled), supplement_only: Boolean(s.supplement_only), hit_and_run: Boolean(s.hit_and_run),
   limit_interval: s.limit_interval ? String(s.limit_interval) : "", limit_count: s.limit_count ? String(s.limit_count) : "",
   limit_gap: s.limit_gap == null ? "" : String(s.limit_gap),
 });
@@ -58,7 +58,7 @@ const sitePayload = (f: SiteForm, site: Site | null, base: Secrets) => {
     priority: Math.min(999, Math.max(1, Number(f.priority) || 100)), timeout_seconds: Math.min(300, Math.max(3, Number(f.timeout_seconds) || 30)),
     rss_url: changed("rss_url") ? f.rss_url.trim() : "", icon_url: f.icon_url.trim() || (site?.icon_url?.startsWith("data:") ? site.icon_url : ""),
     proxy: f.proxy, limit_interval: positiveOrNull(f.limit_interval), limit_count: positiveOrNull(f.limit_interval) ? positiveOrNull(f.limit_count) : null,
-    limit_gap: nonNegativeOrNull(f.limit_gap), enabled: f.enabled, search_enabled: f.search_enabled, supplement_only: f.supplement_only,
+    limit_gap: nonNegativeOrNull(f.limit_gap), enabled: f.enabled, search_enabled: f.search_enabled, supplement_only: f.supplement_only, hit_and_run: f.hit_and_run,
     clear_api_key: cleared("api_key"), clear_cookie: cleared("cookie"), clear_rss_url: cleared("rss_url"),
   };
 };
@@ -195,6 +195,7 @@ function SiteDrawer({ site, onClose, onSaved }: { site: Site | null; onClose: ()
                 <div class="card site-switches">
                   <SwitchRow label="参与资源搜索" checked={form.search_enabled} onChange={(v) => set("search_enabled", v)} />
                   {form.search_enabled ? <SwitchRow label="仅补缺" hint="其他站点搜完后再补搜" checked={form.supplement_only} onChange={(v) => set("supplement_only", v)} /> : null}
+                  <SwitchRow label="全站 H&R" hint="开启后该站所有搜索结果均标记 HR" checked={form.hit_and_run} onChange={(v) => set("hit_and_run", v)} />
                   <SwitchRow label="限制访问频率" checked={limitOn} onChange={(v) => { set("limit_interval", v ? form.limit_interval || "30" : ""); set("limit_count", v ? form.limit_count || "1" : ""); set("limit_gap", v ? form.limit_gap || "3" : ""); }} />
                   {limitOn ? (
                     <div class="site-limit-grid">
@@ -251,6 +252,7 @@ function SiteCard({ site, maxUp, maxDown, busy, missing, onEdit, onToggle, onChe
       </header>
       <div class="site-card-tags">
         <span class="site-tag">{officialApi(site) ? "官方 API" : parseLabel(site)}</span>
+        {site.hit_and_run ? <span class="site-tag is-warn">全站 HR</span> : null}
         {site.proxy ? <span class="site-tag is-accent">代理</span> : null}
         {!site.enabled ? <span class="site-tag">已停用</span> : null}
       </div>
@@ -369,7 +371,7 @@ export function Sites({ health }: { health: SettingsHealth }) {
                   <tr key={s.id} class={s.enabled ? undefined : "is-disabled"} onClick={() => setEditing(s.id)}>
                     <td><span class="site-cell"><SiteIcon site={s} /><span class="site-cell-text">
                       <a class="site-name" href={s.base_url} target="_blank" rel="noopener noreferrer" title={`打开 ${s.name} 官网`} onClick={(e) => e.stopPropagation()}>{s.name}</a>
-                      <small>{officialApi(s) ? "官方 API" : parseLabel(s)} · {domain(s.base_url)}{s.enabled ? "" : " · 已停用"}</small>
+                      <small>{officialApi(s) ? "官方 API" : parseLabel(s)} · {domain(s.base_url)}{s.hit_and_run ? " · 全站 HR" : ""}{s.enabled ? "" : " · 已停用"}</small>
                     </span></span></td>
                     <td><span class="site-status" title={note.title || undefined}>
                       <span class={`badge ${conn.className}`}>{s.verify_url ? "需要人机验证" : conn.label}</span>

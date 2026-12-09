@@ -5,7 +5,7 @@ from typing import Any
 from ..util import rows_to_dicts, to_int, utc_now
 SITE_FORM_COLUMNS = (
     "name", "adapter", "base_url", "api_key", "cookie", "user_agent", "priority", "timeout_seconds", "rss_url", "icon_url",
-    "proxy", "limit_interval", "limit_count", "limit_gap", "enabled", "search_enabled", "supplement_only",
+    "proxy", "limit_interval", "limit_count", "limit_gap", "enabled", "search_enabled", "supplement_only", "hit_and_run",
 )
 def get_site(conn: sqlite3.Connection, site_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM pt_sites WHERE id=?", (site_id,)).fetchone()

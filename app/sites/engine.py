@@ -18,15 +18,19 @@ async def search(site: dict[str, Any], title: str, imdb_id: str | None = None) -
     profile, ua, proxy = profile_for(base, has_api_key=bool(api_key)), _user_agent(site), site_proxy(site)
     client = _search_client(timeout=to_int(site.get("timeout_seconds") or 30), proxy=proxy)
     label = f"站点 {site.get('name', '')} 地址"
+    site_hr = bool(site["hit_and_run"]) if site.get("hit_and_run") is not None else profile.hit_and_run
     if profile.framework == "official_api":
         resp = await safe_request(client, "POST", official_api_site.search_url(base), json=official_api_site.request_body(title, imdb_id), headers={"x-api-key": api_key, "User-Agent": ua, "Content-Type": "application/json"}, label=label, proxy_mode=bool(proxy))
         resp.raise_for_status()
         torrents = official_api_site.parse_results(resp.json(), base)
+        if site_hr:
+            for t in torrents:
+                t.hit_and_run = True
     else:
         resp = await safe_request(client, "GET", urljoin(base, profile.search_path), params=nexusphp.build_params(profile, title, imdb_id), headers={"Cookie": str(site.get("cookie") or ""), "User-Agent": ua}, label=label, proxy_mode=bool(proxy))
         resp.raise_for_status()
         nexusphp.detect_interruption(resp.url.path or "", resp.text)
-        torrents = nexusphp.parse_page(resp.text, profile, base)
+        torrents = nexusphp.parse_page(resp.text, profile, base, site_hit_and_run=site_hr)
     return [t.as_candidate(site, ua) for t in torrents]
 def _same_site(url: str, base: str) -> bool:
     h, bh = (urlsplit(url).hostname or "").lower(), (urlsplit(base).hostname or "").lower()

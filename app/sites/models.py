@@ -20,6 +20,7 @@ class Torrent:
     download_method: str = "get"
     labels: list[str] = field(default_factory=list)
     promotion_until: str | None = None
+    hit_and_run: bool = False
     def as_candidate(self, site: dict[str, Any], user_agent: str) -> dict[str, Any]:
         return {
             "title": self.title, "description": self.description, "site_name": site["name"], "size": self.size,
@@ -27,5 +28,5 @@ class Torrent:
             "detail_url": self.detail_url, "labels": list(self.labels), "volume_factor": self.download_factor,
             "uploadvolumefactor": self.upload_factor, "publish_time": self.publish_time, "promotion_until": self.promotion_until,
             "imdbid": self.imdb_id, "tmdbid": self.tmdb_id, "download_method": self.download_method,
-            "site_cookie": site.get("cookie") or "", "site_ua": user_agent,
+            "hit_and_run": self.hit_and_run, "site_cookie": site.get("cookie") or "", "site_ua": user_agent,
         }

@@ -117,7 +117,7 @@ class MTeamClient:
             durl = f"{self.api_base(site)}/details.php?id={row.get('id')}"
         hit_and_run = bool(
             site.get("hit_and_run") or row.get("hr") or status.get("hr")
-            or any(str(lb).strip().casefold() in {"hr", "h&r"} for lb in (row.get("labelsNew") or ()))
+            or any(str(lb).strip().casefold() in {"hr", "h&r", "hnr"} for lb in (row.get("labelsNew") or ()))
         )
         return {
             "title": row.get("name") or "未知资源", "description": row.get("smallDescr"), "site_name": site["name"],

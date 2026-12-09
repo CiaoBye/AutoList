@@ -62,6 +62,7 @@ EXPECTED = {
     "tracker-b.example": (8, "The.Godfather.Part.II.1974.2160p", 86328842649, 2, None, "get"),
     "tracker-a.example": (8, "The Godfather Part III 1990 2160", 20229295964, 0, "tt0099674", "get"),
     "tracker-r.example": (2, "The.Godfather.1972.1080p", 10737418240, 14, "tt0068646", "get"),
+    "tracker-s.example": (4, "The.Godfather.1972.2160p", 38053410242, 106, None, "get"),
 }
 
 
@@ -103,6 +104,9 @@ class RealPageTests(unittest.TestCase):
         r_rows = parse_page(fixture("tracker-r.example"), profile_for("https://tracker-r.example/"), "https://tracker-r.example/", now=NOW)
         self.assertEqual([row.hit_and_run for row in r_rows], [True, False])
 
+        s_rows = parse_page(fixture("tracker-s.example"), profile_for("https://tracker-s.example/"), "https://tracker-s.example/", now=NOW)
+        self.assertEqual([row.hit_and_run for row in s_rows], [True, True, False, False])
+
         # 全站 H&R（alt_layout）默认全部为 True；同页中的 hover_hr class 与 HDR10 在普通站点不能误判。
         alt_base = f"https://{ALT_HOST}/"
         alt_profile = profile_for(alt_base)
@@ -111,7 +115,8 @@ class RealPageTests(unittest.TestCase):
         self.assertFalse(any(row.hit_and_run for row in parse_page(fixture(ALT_SAMPLE), alt_profile, alt_base, now=NOW, site_hit_and_run=False)))
         self.assertTrue(all(row.hit_and_run for row in parse_page(fixture("tracker-r.example"), profile_for("https://tracker-r.example/"), "https://tracker-r.example/", now=NOW, site_hit_and_run=True)))
 
-        html = """<table class="torrents"><tr><td>电影</td><td><table><tr><td>
+        html = """<table class="torrents">
+            <tr><td>电影</td><td><table><tr><td>
             <a href="details.php?id=1">A.2020.1080p</a><img src="pic/hr.png" title="HR"></td></tr></table></td>
             <td><a href="download.php?id=1">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
             <tr><td>电影</td><td><table><tr><td>
@@ -119,9 +124,33 @@ class RealPageTests(unittest.TestCase):
             <td><a href="download.php?id=2">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
             <tr><td>电影</td><td><table><tr><td>
             <a href="details.php?id=3">C.2020.1080p</a><span class="tags">HDR10</span></td></tr></table></td>
-            <td><a href="download.php?id=3">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr></table>"""
+            <td><a href="download.php?id=3">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=4">D.2020.1080p</a><div class="circle-text">H3</div></td></tr></table></td>
+            <td><a href="download.php?id=4">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=5">E.2020.1080p</a><span class="circle">h14</span></td></tr></table></td>
+            <td><a href="download.php?id=5">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=6">F.2020.1080p</a><span class="circle-text">h30</span></td></tr></table></td>
+            <td><a href="download.php?id=6">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=7">G.2020.1080p</a><div class="circle-text">h0</div><div class="circle-text">h31</div><div class="circle-text">H264</div><div class="circle-text">H265</div><div class="circle-text">HDR10</div><div class="circle-text">x265</div></td></tr></table></td>
+            <td><a href="download.php?id=7">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=8">H.2020.1080p</a><span class="tags">h5</span><span class="tags">H264</span><span class="tags">H265</span><span class="tags">x265</span></td></tr></table></td>
+            <td><a href="download.php?id=8">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=9">I.2020.1080p</a><img src="/pic/hit_run.gif"></td></tr></table></td>
+            <td><a href="download.php?id=9">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=10">J.2020.1080p</a><span class="hnr">HNR</span></td></tr></table></td>
+            <td><a href="download.php?id=10">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=11"><b>Hit and Run</b></a><span class="tags">x265</span></td></tr></table></td>
+            <td><a href="download.php?id=11">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr></table>"""
         inline = parse_page(html, profile_for("https://nexus.example/"), "https://nexus.example/", now=NOW)
-        self.assertEqual([row.hit_and_run for row in inline], [True, True, False])
+        self.assertEqual([row.hit_and_run for row in inline], [True, True, False, True, True, True, False, False, True, True, False])
 
         api_rows = parse_results({"data": [
             {"id": 1, "name": "A 2020", "size": 100, "hr": 1},
@@ -135,6 +164,7 @@ class RealPageTests(unittest.TestCase):
         mteam = MTeamClient()
         self.assertTrue(mteam._parse_row({"id": "1", "name": "M1", "size": 100, "status": {"hr": True}}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
         self.assertTrue(mteam._parse_row({"id": "2", "name": "M2", "size": 100, "labelsNew": ["HR"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
+        self.assertTrue(mteam._parse_row({"id": "4", "name": "M4", "size": 100, "labelsNew": ["HNR"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
         self.assertFalse(mteam._parse_row({"id": "3", "name": "M3", "size": 100, "labelsNew": ["HDR10"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
 
 

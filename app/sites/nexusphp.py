@@ -44,9 +44,12 @@ _RE_REL_UNITS = ((re.compile(r"(\d+)\s*年"), 365), (re.compile(r"(\d+)\s*月"),
 _RE_RECENT_TIME = re.compile(r"\d+\s*(?:时|小时|分)")
 _RE_FREE_TEXT = re.compile(r"(?:^|[\s_/.-])(freeleech|free)(?:[\s_/.-]|$)", re.I)
 _RE_DL_HREF = re.compile(r"download\.php\?[^\"'\s<>]+")
-_RE_HR_CLASS = re.compile(r"(?:^|\s)(?:hit[-_]?and[-_]?run|ico[-_]?hr|hr[-_]?tag|tag[-_]?hr|torrent[-_]?hr|hr)(?=\s|$)", re.I)
-_RE_HR_SRC = re.compile(r"(?:hit[-_]?and[-_]?run|ico[-_]?hr|/(?:hr|hitandrun)\.(?:gif|png|jpe?g|svg|webp)(?:[?#]|$))", re.I)
-_RE_HR_LABEL = re.compile(r"[\[\(【]?\s*(?:h\s*&\s*r|hit\s*(?:&|and)?\s*run|hr)\s*[\]\)】]?[：:]?", re.I)
+_RE_HR_CLASS = re.compile(r"(?:^|\s)(?:hit[-_]?(?:and[-_]?)?run|(?:ico|icon|tag|torrent|badge)[-_]?hn?r|hn?r[-_]?(?:ico|icon|tag|badge)|hn?r)(?=\s|$)", re.I)
+_RE_HR_SRC = re.compile(r"(?:hit[-_]?(?:and[-_]?)?run|ico[-_]?hn?r|/(?:hn?r|hit[-_]?(?:and[-_]?)?run)\.(?:gif|png|jpe?g|svg|webp)(?:[?#]|$))", re.I)
+_RE_HR_LABEL = re.compile(r"[\[\(【]?\s*(?:h\s*&\s*r|hit\s*(?:&|and)?\s*run|hn?r)\s*[\]\)】]?[：:]?", re.I)
+_RE_HR_CIRCLE_CLASS = re.compile(r"(?:^|\s)(?:circle(?:[-_][a-z0-9_-]+)?|hn?r[-_]?circle)(?=\s|$)", re.I)
+_RE_HR_DAYS = re.compile(r"h([1-9]\d?)", re.I)
+_HR_MAX_DAYS = 30
 _HR_BADGE_TAGS = frozenset({"span", "font", "b", "strong", "i", "em", "small", "label", "div"})
 _XP_CELLS, _XP_TD, _XP_TH_OR_COLHEAD = etree.XPath("./td|./th"), etree.XPath("./td"), etree.XPath("./th|./td[contains(@class,'colhead')]")
 _XP_LINKS, _XP_HREFS, _XP_FORMS = etree.XPath(".//a[@href]"), etree.XPath(".//a/@href"), etree.XPath(".//form[@action]")
@@ -151,8 +154,11 @@ def _hit_and_run(row: Any, site_hr: bool = False) -> bool:
             if any((val := (el.get(attr) or "").strip()) and _RE_HR_LABEL.fullmatch(val) for attr in ("alt", "title")):
                 return True
             if el.tag in _HR_BADGE_TAGS and el.find(".//a") is None:
-                if (txt := _text(el)) and len(txt) <= 16 and _RE_HR_LABEL.fullmatch(txt):
-                    return True
+                if (txt := _text(el)) and len(txt) <= 16:
+                    if _RE_HR_LABEL.fullmatch(txt) and next(el.iterancestors("a"), None) is None:
+                        return True
+                    if cls and _RE_HR_CIRCLE_CLASS.search(cls) and (dm := _RE_HR_DAYS.fullmatch(txt)) and int(dm.group(1)) <= _HR_MAX_DAYS:
+                        return True
     return False
 def parse_page(html: str, profile: SiteProfile, base_url: str, *, now: datetime | None = None, site_hit_and_run: bool | None = None) -> list[Torrent]:
     now, document = now or datetime.now(), lxml.html.fromstring(html)

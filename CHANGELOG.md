@@ -2,6 +2,18 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.24 - 2026-12-09
+
+### 修复
+
+- **补全彩虹岛等站点非标准单种 H&R 标识识别**：
+  - 在 `app/sites/nexusphp.py` 的 `_hit_and_run()` 中新增对 `circle` / `circle-text` 类圆标内 `h1`–`h30`（如彩虹岛 `ptchdbits.co` 的 `h3` / `h5` 圆标）的识别，同时严格限定元素范围（仅非 `<a>` 祖先下的圆标元素）与数值区间（1–30），避免误判 `H264`、`H265`、`HDR10`、`x265` 等编码/画质标签或名为 `Hit and Run` 的片名链接。
+  - 顺带排查线上全部启用站点与本地样本，补齐 `hit_run` 图片命名（如 `/pic/hit_run.gif`）与 `HNR` 类名/标签（含 M-Team `labelsNew`）的匹配，并补充脱敏样本 `tests/fixtures/sites/tracker-s.example.html` 与单测用例。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（546 个）、`frontend/` `npm run build`（含 `tsc --noEmit`）、Playwright 冒烟测试（`PW_CHANNEL=chrome`，8/8 通过）与 `git diff --check` 全部通过。
+
 ## 3.23 - 2026-12-09
 
 ### 新增

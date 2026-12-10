@@ -148,9 +148,12 @@ class RealPageTests(unittest.TestCase):
             <td><a href="download.php?id=10">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
             <tr><td>电影</td><td><table><tr><td>
             <a href="details.php?id=11"><b>Hit and Run</b></a><span class="tags">x265</span></td></tr></table></td>
-            <td><a href="download.php?id=11">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr></table>"""
+            <td><a href="download.php?id=11">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr>
+            <tr><td>电影</td><td><table><tr><td>
+            <a href="details.php?id=12"><span class="circle-text">H5</span> L.2020.1080p</a></td></tr></table></td>
+            <td><a href="download.php?id=12">dl</a></td><td>5.0 GiB</td><td>3</td><td>1</td><td>2</td></tr></table>"""
         inline = parse_page(html, profile_for("https://nexus.example/"), "https://nexus.example/", now=NOW)
-        self.assertEqual([row.hit_and_run for row in inline], [True, True, False, True, True, True, False, False, True, True, False])
+        self.assertEqual([row.hit_and_run for row in inline], [True, True, False, True, True, True, False, False, True, True, False, False])
 
         api_rows = parse_results({"data": [
             {"id": 1, "name": "A 2020", "size": 100, "hr": 1},
@@ -166,6 +169,8 @@ class RealPageTests(unittest.TestCase):
         self.assertTrue(mteam._parse_row({"id": "2", "name": "M2", "size": 100, "labelsNew": ["HR"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
         self.assertTrue(mteam._parse_row({"id": "4", "name": "M4", "size": 100, "labelsNew": ["HNR"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
         self.assertFalse(mteam._parse_row({"id": "3", "name": "M3", "size": 100, "labelsNew": ["HDR10"]}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
+        self.assertFalse(mteam._parse_row({"id": "5", "name": "M5", "size": 100, "hr": "0", "status": {"hr": "false"}}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
+        self.assertTrue(mteam._parse_row({"id": "6", "name": "M6", "size": 100, "hr": "1"}, {"id": 1, "name": "MT", "base_url": "https://api.m-team.cc"})["hit_and_run"])
 
 
 class ProfileTests(unittest.TestCase):

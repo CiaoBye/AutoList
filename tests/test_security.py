@@ -688,3 +688,18 @@ class CookieCloudKeyRedactionTests(unittest.TestCase):
         message = safe_error(raised.exception)
         self.assertNotIn(key, message)
         self.assertIn("503", message)
+
+
+class ValidationErrorRedactionTests(IsolatedAppTestCase):
+    def test_validation_error_never_echoes_secret_inputs(self) -> None:
+        secret_key = "SUPER_SECRET_TMDB_KEY_" + ("x" * 600)
+        secret_cookie = "uid=99; pass=SUPER_SECRET_COOKIE_" + ("y" * 70000)
+        with TestClient(app) as client:
+            r1 = client.put("/api/settings", json={"tmdb_api_key": secret_key})
+            r2 = client.post("/api/sites", json={"name": "BadSite", "base_url": "https://site.example", "cookie": secret_cookie})
+        for resp, leaked in ((r1, "SUPER_SECRET_TMDB_KEY_"), (r2, "SUPER_SECRET_COOKIE_")):
+            self.assertEqual(resp.status_code, 422)
+            self.assertNotIn(leaked, resp.text)
+            body = resp.json()
+            self.assertIsInstance(body.get("detail"), list)
+            self.assertTrue(all("input" not in err for err in body["detail"]))

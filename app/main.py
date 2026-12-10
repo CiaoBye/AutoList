@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
@@ -112,6 +113,17 @@ app.mount("/assets", StaticFiles(directory=Path(__file__).parent / "static"), na
 system.APP_VERSION = app.version
 for _mod in (system, downloads, sync, sites, playlists, search, selection, history, films, home, picks, timeline, images, logs, backups, completion):
     app.include_router(_mod.router)
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [
+        {
+            "loc": list(err.get("loc") or ()),
+            "msg": sanitize_sensitive_text(str(err.get("msg") or "请求参数无效"), 200),
+            "type": str(err.get("type") or "value_error"),
+        }
+        for err in exc.errors()
+    ]
+    return JSONResponse({"detail": errors}, status_code=422)
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = sanitize_sensitive_text(exc.detail, 500) if isinstance(exc.detail, str) else exc.detail

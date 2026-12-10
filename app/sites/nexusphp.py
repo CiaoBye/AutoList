@@ -153,9 +153,9 @@ def _hit_and_run(row: Any, site_hr: bool = False) -> bool:
         if el.tag != "a":
             if any((val := (el.get(attr) or "").strip()) and _RE_HR_LABEL.fullmatch(val) for attr in ("alt", "title")):
                 return True
-            if el.tag in _HR_BADGE_TAGS and el.find(".//a") is None:
+            if el.tag in _HR_BADGE_TAGS and el.find(".//a") is None and next(el.iterancestors("a"), None) is None:
                 if (txt := _text(el)) and len(txt) <= 16:
-                    if _RE_HR_LABEL.fullmatch(txt) and next(el.iterancestors("a"), None) is None:
+                    if _RE_HR_LABEL.fullmatch(txt):
                         return True
                     if cls and _RE_HR_CIRCLE_CLASS.search(cls) and (dm := _RE_HR_DAYS.fullmatch(txt)) and int(dm.group(1)) <= _HR_MAX_DAYS:
                         return True

@@ -62,7 +62,7 @@ def active_playlist_task(conn: sqlite3.Connection, playlist_id: int) -> TaskKind
         if conn.execute(f"SELECT 1 FROM {kind.table} WHERE playlist_id=? AND status IN ('queued','running') LIMIT 1", (playlist_id,)).fetchone():  # nosec B608
             return kind
     return None
-async def cancel_playlist_tasks(conn: sqlite3.Connection, playlist_id: int) -> None:
+def collect_playlist_tasks(conn: sqlite3.Connection, playlist_id: int) -> list[asyncio.Task[None]]:
     pending: list[asyncio.Task[None]] = []
     for kind in KINDS:
         for row in conn.execute(f"SELECT id FROM {kind.table} WHERE playlist_id=? AND status IN ('queued','running')", (playlist_id,)).fetchall():  # nosec B608
@@ -70,6 +70,11 @@ async def cancel_playlist_tasks(conn: sqlite3.Connection, playlist_id: int) -> N
             if task and not task.done():
                 task.cancel()
                 pending.append(task)
+    return pending
+async def cancel_playlist_tasks(playlist_id: int) -> None:
+    from .database import connect
+    with connect() as conn:
+        pending = collect_playlist_tasks(conn, playlist_id)
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)
 def active_tasks(conn: sqlite3.Connection) -> list[dict[str, Any]]:

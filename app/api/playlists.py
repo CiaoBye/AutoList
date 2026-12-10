@@ -1,5 +1,6 @@
 """AutoList HTTP routes for playlists."""
 from __future__ import annotations
+import asyncio
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -22,7 +23,7 @@ from ..services.history import playlist_item_snapshot
 from ..services.imports import normalize_import_items, resolve_import
 from ..services.library import run_library_scan
 from ..state import fetch_once, poster_cache, remember_poster
-from ..tasks import LIBRARY, RECOGNITION, active_playlist_task, cancel_playlist_tasks
+from ..tasks import LIBRARY, RECOGNITION, active_playlist_task, collect_playlist_tasks
 from ..util import raster_image_media_type, to_int
 router = APIRouter()
 @router.get("/api/playlist-items/{playlist_item_id}/poster")
@@ -234,8 +235,12 @@ async def delete_playlist(playlist_id: int) -> dict[str, Any]:
     with connect() as conn:
         if not queries.playlist_exists(conn, playlist_id):
             raise HTTPException(404, "片单不存在")
-        await cancel_playlist_tasks(conn, playlist_id)
+        pending = collect_playlist_tasks(conn, playlist_id)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
     with connect() as conn:
+        if not queries.playlist_exists(conn, playlist_id):
+            raise HTTPException(404, "片单不存在")
         for item in queries.playlist_items_by_rank(conn, playlist_id):
             queries.keep_history_snapshot(conn, to_int(item["id"]), json_value(playlist_item_snapshot(dict(item))))
         queries.delete_playlist(conn, playlist_id)

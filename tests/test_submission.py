@@ -1299,3 +1299,77 @@ class HitAndRunSubmissionAndSyncTests(IsolatedAppTestCase):
         by_hash = {item["hash"]: item for item in page["items"]}
         self.assertEqual((by_hash[h1]["hit_and_run"], by_hash[h1]["site"]), (True, "Alpha"))
         self.assertEqual((by_hash[h2]["hit_and_run"], by_hash[h2]["site"]), (True, "Beta"))
+
+    async def test_hr_tag_cancellation_still_persists_submitted_history(self) -> None:
+        from app.api.selection import submit_selection
+        from app.state import remember_raw_candidate
+
+        hr_hash = "c" * 40
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,position,created_at) VALUES('HR中断',1,?)", (utc_now(),)).lastrowid)
+            item_id = to_int(conn.execute(
+                "INSERT INTO playlist_items(playlist_id,rank_no,original_title,year,tmdb_id,library_state) VALUES(?,1,'Heat',1995,949,'not_found')",
+                (playlist_id,),
+            ).lastrowid)
+            task_id = to_int(conn.execute("INSERT INTO search_tasks(playlist_id,range_start,range_end,status,total,created_at,updated_at) VALUES(?,1,1,'done',1,?,?)", (playlist_id, utc_now(), utc_now())).lastrowid)
+            conn.execute(
+                """INSERT INTO candidates(id,task_id,playlist_item_id,candidate_index,title,site_name,group_tier,ranking,eligibility,metadata_json,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                ("cand-hr-cancel", task_id, item_id, 0, "Heat.1995.1080p.BluRay", "Alpha", 1, 100, "eligible", json.dumps({"hit_and_run": True}), utc_now()),
+            )
+            conn.execute("INSERT INTO selection_items(candidate_id,selected_at) VALUES(?,?)", ("cand-hr-cancel", utc_now()))
+        remember_raw_candidate("cand-hr-cancel", {
+            "media": {"id": 949, "tmdb_id": 949, "title": "盗火线"},
+            "torrent": {"title": "Heat.1995.1080p.BluRay", "site_name": "Alpha", "enclosure": "https://alpha.example/dl/1", "hit_and_run": True},
+            "tmdb_id": 949,
+        })
+        with patch.object(settings, "mp_base_url", "http://mp.example:3000"), patch.object(settings, "mp_api_key", "key"), \
+             patch("app.api.selection.downloads_for_submit", new=AsyncMock(return_value=[])), \
+             patch("app.api.selection.library_details", new=AsyncMock(return_value=("not_found", None, None))), \
+             patch("app.api.selection.MoviePilotClient.transmission_downloader", new=AsyncMock(return_value="Transmission")), \
+             patch("app.api.selection.MoviePilotClient.download", new=AsyncMock(return_value={"success": True, "data": {"download_id": hr_hash}})), \
+             patch("app.api.selection.MoviePilotClient.tag_torrent", new=AsyncMock(side_effect=asyncio.CancelledError())):
+            with self.assertRaises(asyncio.CancelledError):
+                await submit_selection()
+        with connect() as conn:
+            row = conn.execute("SELECT success,hit_and_run FROM download_history WHERE submission_hash=?", (hr_hash,)).fetchone()
+            remaining = conn.execute("SELECT COUNT(*) FROM selection_items WHERE candidate_id='cand-hr-cancel'").fetchone()[0]
+        self.assertIsNotNone(row)
+        self.assertEqual((row["success"], row["hit_and_run"], remaining), (1, 1, 0))
+
+    async def test_first_candidate_failure_does_not_skip_or_drop_second_candidate_for_same_film(self) -> None:
+        from app.api.selection import submit_selection
+        from app.state import remember_raw_candidate
+
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,position,created_at) VALUES('双候选',1,?)", (utc_now(),)).lastrowid)
+            item_id = to_int(conn.execute(
+                "INSERT INTO playlist_items(playlist_id,rank_no,original_title,year,tmdb_id,library_state) VALUES(?,1,'Heat',1995,949,'not_found')",
+                (playlist_id,),
+            ).lastrowid)
+            task_id = to_int(conn.execute("INSERT INTO search_tasks(playlist_id,range_start,range_end,status,total,created_at,updated_at) VALUES(?,1,1,'done',1,?,?)", (playlist_id, utc_now(), utc_now())).lastrowid)
+            for idx, (cid, site, rkey) in enumerate((("cand-fail-1", "Alpha", "heat:1"), ("cand-ok-2", "Beta", "heat:2"))):
+                conn.execute(
+                    """INSERT INTO candidates(id,task_id,playlist_item_id,candidate_index,title,site_name,size,group_tier,ranking,eligibility,resource_key,metadata_json,created_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (cid, task_id, item_id, idx, f"Heat.1995.1080p.{site}", site, 8 * 1024**3, 1, 100 + idx, "eligible", rkey, "{}", utc_now()),
+                )
+                conn.execute("INSERT INTO selection_items(candidate_id,selected_at) VALUES(?,?)", (cid, utc_now()))
+                remember_raw_candidate(cid, {
+                    "media": {"id": 949, "tmdb_id": 949, "title": "盗火线"},
+                    "torrent": {"title": f"Heat.1995.1080p.{site}", "site_name": site, "enclosure": f"https://{site.lower()}.example/dl/1"},
+                    "tmdb_id": 949,
+                })
+        download_mock = AsyncMock(side_effect=[{"success": False, "message": "站点下载失败"}, {"success": True, "hash": "f" * 40}])
+        with patch.object(settings, "mp_base_url", "http://mp.example:3000"), patch.object(settings, "mp_api_key", "key"), \
+             patch("app.api.selection.downloads_for_submit", new=AsyncMock(return_value=[])), \
+             patch("app.api.selection.library_details", new=AsyncMock(return_value=("not_found", None, None))), \
+             patch("app.api.selection.MoviePilotClient.transmission_downloader", new=AsyncMock(return_value="Transmission")), \
+             patch("app.api.selection.MoviePilotClient.download", new=download_mock):
+            res = await submit_selection()
+        self.assertEqual(res["submitted"], 1)
+        self.assertEqual(res["skipped"], [])
+        self.assertEqual(download_mock.await_count, 2)
+        with connect() as conn:
+            remaining = [r[0] for r in conn.execute("SELECT candidate_id FROM selection_items ORDER BY candidate_id").fetchall()]
+        self.assertEqual(remaining, ["cand-fail-1"])

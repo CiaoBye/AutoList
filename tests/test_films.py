@@ -1053,6 +1053,19 @@ class SwappedResourceTests(IsolatedAppTestCase):
         self.assertEqual([(entry["hash"], entry["keep_data"]) for entry in found], [("e" * 40, True)])
         # 比新资源更晚加入的停滞种子不算被取代。
         self.assertEqual(await replaced([{**stalled, "addedDate": now + 10}, healthy]), [])
+        # 暂停、报错、排队或刚停滞的新种子都不是健康替代，绝不能触发删旧任务或删文件。
+        for bad in (
+            {**healthy, "status": 0, "rateDownload": 0, "peersSendingToUs": 0},
+            {**healthy, "error": 3, "errorString": "No space left", "rateDownload": 0, "peersSendingToUs": 0},
+            {**healthy, "status": 3, "rateDownload": 0, "peersSendingToUs": 0},
+            {**healthy, "rateDownload": 0, "peersSendingToUs": 0},
+        ):
+            self.assertEqual(await replaced([stalled, bad]), [])
+            self.assertEqual((await film([stalled, bad]))["issues"], ["download_stalled"])
+        # 另有与旧停滞种子同名的未删除（如暂停）种子时，即使存在异名健康替代也必须保留本地文件。
+        same_name_paused = {**stalled, "hashString": "f" * 40, "status": 0, "addedDate": now - 100}
+        found = await replaced([stalled, same_name_paused, healthy])
+        self.assertEqual([(entry["hash"], entry["keep_data"]) for entry in found], [("e" * 40, True)])
 
 
 class ExternalDuplicateTests(IsolatedAppTestCase):

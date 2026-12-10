@@ -126,7 +126,7 @@ async def run_playlist_automation(run_id: int) -> None:
             return
         items = list(queue.get("items") or [])
         update_automation_run(run_id, status="running", stage="recognition", total=len(items))
-        emby, recognized, searched, recommended, searchable_ids = EmbyClient(), 0, 0, 0, []
+        emby, recognized, searched, recommended, library_failed, searchable_ids = EmbyClient(), 0, 0, 0, 0, []
         for completed, item in enumerate(items, start=1):
             tmdb_id = item["tmdb_id"]
             if not tmdb_id or not item["tmdb_title"] or not item["tmdb_original_title"]:
@@ -141,9 +141,17 @@ async def run_playlist_automation(run_id: int) -> None:
                         "tmdb_imdb_id": media.get("imdb_id") or item["imdb_id"],
                     }
             update_automation_run(run_id, stage="library", completed=completed, recognized=recognized)
-            lib_state, emby_item_id, image_tag = await library_details(
-                emby, canonical_item_title(item), canonical_item_year(item), tmdb_id, item["tmdb_imdb_id"] or item["imdb_id"],
-            )
+            try:
+                lib_state, emby_item_id, image_tag = await library_details(
+                    emby, canonical_item_title(item), canonical_item_year(item), tmdb_id, item["tmdb_imdb_id"] or item["imdb_id"], raise_errors=True,
+                )
+            except Exception as exc:
+                library_failed += 1
+                event_logger().warning("automation_emby_check_failed", extra={"item_id": item["id"], "movie": item["original_title"], "error": safe_error(exc)})
+                continue
+            if lib_state == "unknown":
+                library_failed += 1
+                continue
             with connect() as conn:
                 conn.execute(
                     "UPDATE playlist_items SET library_state=?,library_checked_at=?,emby_item_id=?,emby_image_tag=? WHERE id=?",
@@ -182,9 +190,14 @@ async def run_playlist_automation(run_id: int) -> None:
             search_incomplete = not final_task or final_task["status"] != "completed"
             searched = int(final_task["completed"] or 0) if final_task else 0
         final_status = final_task["status"] if final_task else "unknown"
-        if search_incomplete:
-            msg = f"处理 {len(items)} 部，新增识别 {recognized}，搜索 {searched}；搜索任务 {final_status}，失败站点需重试"
-            update_automation_run(run_id, status="partial", stage="search", completed=len(items), recognized=recognized, searched=searched, recommended=recommended, message=msg)
+        if search_incomplete or library_failed:
+            notes = []
+            if library_failed:
+                notes.append(f"{library_failed} 部 Emby 核对失败已跳过")
+            if search_incomplete:
+                notes.append(f"搜索任务 {final_status}，失败站点需重试")
+            msg = f"处理 {len(items)} 部，新增识别 {recognized}，搜索 {searched}；{'；'.join(notes)}"
+            update_automation_run(run_id, status="partial", stage="search" if search_incomplete else "library", completed=len(items), recognized=recognized, searched=searched, recommended=recommended, message=msg)
             add_notification("新增影片处理部分完成", msg, "warning")
         else:
             msg = f"处理 {len(items)} 部，新增识别 {recognized}，搜索 {searched}，推荐 {recommended}；候选需人工确认"

@@ -11,6 +11,7 @@ from defusedxml import ElementTree
 from ..config import APP_VERSION, settings
 from ..outbound import safe_request
 from ..parsers import AccountTableParser, human_size_bytes, numeric_value, site_proxy
+from ..sites.official_api_site import _parse_bool
 from ..util import to_int
 from ._pool import _search_client
 _STOP_PAT = "|".join(re.escape(x) for x in (
@@ -116,7 +117,7 @@ class MTeamClient:
         if not durl and row.get("id") is not None:
             durl = f"{self.api_base(site)}/details.php?id={row.get('id')}"
         hit_and_run = bool(
-            site.get("hit_and_run") or row.get("hr") or status.get("hr")
+            site.get("hit_and_run") or _parse_bool(row.get("hr")) or _parse_bool(status.get("hr"))
             or any(str(lb).strip().casefold() in {"hr", "h&r", "hnr"} for lb in (row.get("labelsNew") or ()))
         )
         return {

@@ -934,6 +934,51 @@ class RewriteKeepsSelectionTests(IsolatedAppTestCase):
         self.assertEqual([row["candidate_id"] for row in picked], [candidate_id])
         self.assertEqual(total, 1)
 
+    async def test_rewriting_candidates_preserves_old_candidates_on_insert_failure(self) -> None:
+        from app import state as app_state
+
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,created_at) VALUES('P',?)", (utc_now(),)).lastrowid)
+            film_id = to_int(conn.execute(
+                "INSERT INTO playlist_items(playlist_id,rank_no,original_title,year,library_state) VALUES(?,1,'Alpha',2020,'not_found')",
+                (playlist_id,),
+            ).lastrowid)
+            conn.execute(
+                "INSERT INTO pt_sites(name,adapter,base_url,enabled,search_enabled,created_at) VALUES('站点J','nexusphp','https://aud.example/',1,1,?)",
+                (utc_now(),),
+            )
+            task_id = to_int(conn.execute(
+                """INSERT INTO search_tasks(playlist_id,range_start,range_end,status,total,item_ids_json,created_at,updated_at)
+                   VALUES(?,1,1,'queued',1,?,?,?)""",
+                (playlist_id, json.dumps([film_id]), utc_now(), utc_now()),
+            ).lastrowid)
+        results = [[{"title": "Alpha 2020 1080p BluRay x265 10bit-FRDS", "size": 8 * 1024**3, "seeders": 5, "site_name": "站点J"}]]
+
+        class Client:
+            async def search(self, site: dict, title: str, imdb_id: str | None) -> list[dict]:
+                return results[0]
+
+        async def recognize(item: object) -> dict:
+            return {"id": 1, "title": "Alpha", "original_title": "Alpha", "release_date": "2020-01-01"}
+
+        with patch("app.services.search.recognize_item", new=recognize), \
+             patch("app.services.search.library_details", AsyncMock(return_value=("not_found", None, None))), \
+             patch("app.services.search.NexusPHPClient", return_value=Client()):
+            await run_search(task_id)
+            with connect() as conn:
+                old_id = conn.execute("SELECT id FROM candidates WHERE task_id=?", (task_id,)).fetchone()["id"]
+                conn.execute("CREATE TRIGGER fail_candidate_insert BEFORE INSERT ON candidates BEGIN SELECT RAISE(ABORT, 'inject insert error'); END")
+                conn.execute("UPDATE search_tasks SET status='queued' WHERE id=?", (task_id,))
+            try:
+                await run_search(task_id)
+            finally:
+                with connect() as conn:
+                    conn.execute("DROP TRIGGER IF EXISTS fail_candidate_insert")
+        with connect() as conn:
+            remaining = [r["id"] for r in conn.execute("SELECT id FROM candidates WHERE task_id=?", (task_id,)).fetchall()]
+        self.assertEqual(remaining, [old_id])
+        self.assertIsNotNone(app_state.raw_candidates.get(old_id))
+
 
 class SiteSafetyAndSupplementTests(IsolatedAppTestCase):
     async def test_same_site_requests_are_spaced_and_never_concurrent(self) -> None:

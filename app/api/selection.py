@@ -267,23 +267,22 @@ async def submit_selection() -> dict[str, Any]:
                             success, submission_hash, message = True, found, "MoviePilot 响应超时，已在 Transmission 里确认任务已添加"
                             known_hashes.add(found)
                             submitted_tasks.append({"candidate_id": cand["id"], "hash": submission_hash, "mode": "moviepilot"})
-                if success and is_hr and submission_hash:
-                    try:
-                        tagged = await moviepilot.tag_torrent(submission_hash, ["HR"], downloader=downloader)
-                    except Exception as exc:
-                        tagged = False
-                        event_logger().warning("moviepilot_hr_tag_failed", extra={"hash": submission_hash[:8], "error": safe_error(exc)})
-                    else:
-                        if not tagged:
-                            event_logger().warning("moviepilot_hr_tag_failed", extra={"hash": submission_hash[:8], "error": "MoviePilot 未确认写入 HR 标签"})
                 with connect() as conn:
                     queries.record_submission(conn, cand, snapshot_json=json_value(item_snapshot), resource_key=resource_key, success=success, message=message, submission_hash=submission_hash, hit_and_run=is_hr)
                     if success:
                         queries.mark_submitted(conn, cand["id"])
                         completed += 1
-                    submitted_items_in_batch.add(to_int(cand["playlist_item_id"]))
+                        submitted_items_in_batch.add(to_int(cand["playlist_item_id"]))
                 if success:
                     forget_raw_candidate(cand["id"])
+                    if is_hr and submission_hash:
+                        try:
+                            tagged = await moviepilot.tag_torrent(submission_hash, ["HR"], downloader=downloader)
+                        except Exception as exc:
+                            event_logger().warning("moviepilot_hr_tag_failed", extra={"hash": submission_hash[:8], "error": safe_error(exc)})
+                        else:
+                            if not tagged:
+                                event_logger().warning("moviepilot_hr_tag_failed", extra={"hash": submission_hash[:8], "error": "MoviePilot 未确认写入 HR 标签"})
         finally:
             _cancel_prechecks(prechecks)
         if needs_research and completed == 0 and not (skipped or removed or blocked_site):

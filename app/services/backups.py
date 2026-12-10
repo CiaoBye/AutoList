@@ -1,7 +1,9 @@
 """数据库备份与恢复。"""
 from __future__ import annotations
+import os
 import re
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -57,13 +59,23 @@ def _snapshot(prefix: str) -> Path:
     moment = datetime.now()
     while (target := directory / f"{prefix}-{moment.strftime('%Y%m%d-%H%M%S')}.db").exists():
         moment += timedelta(seconds=1)
-    with connect() as source:
-        destination = sqlite3.connect(target)
-        try:
-            source.backup(destination)
-        finally:
-            destination.close()
-    target.chmod(0o600)
+    tmp = directory / f".{target.name}.{os.getpid()}.{time.time_ns()}.tmp"
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
+    try:
+        with connect() as source:
+            destination = sqlite3.connect(tmp)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+        tmp.chmod(0o600)
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        for suffix in ("-wal", "-shm"):
+            tmp.with_name(tmp.name + suffix).unlink(missing_ok=True)
+        raise
     for kind, keep in (("manual", MANUAL_KEEP), ("auto", AUTO_KEEP)):
         for stale in sorted((p for p in directory.glob("*.db") if _kind(p.name) == kind), key=lambda p: p.stat().st_mtime, reverse=True)[keep:]:
             stale.unlink(missing_ok=True)

@@ -442,10 +442,6 @@ async def run_search(task_id: int) -> None:
             ).fetchall()
             stale = [r["id"] for r in rows if not r["picked"]]
             picked_keys = {(r["site_name"], r["resource_key"]) for r in rows if r["picked"]}
-            if stale:
-                conn.executemany("DELETE FROM candidates WHERE id=?", [(cid,) for cid in stale])
-        for cid in stale:
-            forget_raw_candidate(cid)
         def eval_torrent(source_media: dict[str, Any] | None, torrent: dict[str, Any], index: int = 0) -> tuple[str, dict[str, Any]]:
             title = str(first_value(torrent, ("title", "torrent_name", "name"), "未知资源"))
             an = analyze_candidate(title, index, config, torrent, policy)
@@ -477,6 +473,7 @@ async def run_search(task_id: int) -> None:
         task_log(task_id, "info", "summary", json.dumps(summary, ensure_ascii=False))
         event_logger().info("movie_search_summary", extra={"task_id": task_id, "rank": item["rank_no"], "movie": item["original_title"], "results": len(pairs), "kept": kept, "excluded": len(excluded_keys)})
         candidate_rows: list[tuple[Any, ...]] = []
+        raw_entries: list[tuple[str, dict[str, Any]]] = []
         for idx, (source_media, torrent) in enumerate(selected_pairs):
             cid = uuid.uuid4().hex
             title, an = eval_torrent(source_media, torrent, idx)
@@ -495,14 +492,21 @@ async def run_search(task_id: int) -> None:
                 "eligible" if an["eligible"] else "excluded", an.get("exclusion_reason"), an.get("profile_id"),
                 safe_detail_url(first_value(torrent, ("detail_url",))), json_value(meta), utc_now(),
             ))
-            remember_raw_candidate(cid, {"media": source_media, "torrent": torrent, "tmdb_id": tmdb_id})
-        if candidate_rows:
+            raw_entries.append((cid, {"media": source_media, "torrent": torrent, "tmdb_id": tmdb_id}))
+        if stale or candidate_rows:
             with connect() as conn:
-                conn.executemany(
-                    "INSERT INTO candidates(id,task_id,playlist_item_id,candidate_index,title,site_name,size,seeders,resolution,codec,group_name,group_tier,score,score_breakdown,ranking,recommendation,recommendation_reason,resource_key,library_state,is_manual_only,eligibility,exclusion_reason,profile_id,detail_url,metadata_json,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    candidate_rows,
-                )
+                if stale:
+                    conn.executemany("DELETE FROM candidates WHERE id=?", [(cid,) for cid in stale])
+                if candidate_rows:
+                    conn.executemany(
+                        "INSERT INTO candidates(id,task_id,playlist_item_id,candidate_index,title,site_name,size,seeders,resolution,codec,group_name,group_tier,score,score_breakdown,ranking,recommendation,recommendation_reason,resource_key,library_state,is_manual_only,eligibility,exclusion_reason,profile_id,detail_url,metadata_json,created_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        candidate_rows,
+                    )
+        for cid, payload in raw_entries:
+            remember_raw_candidate(cid, payload)
+        for cid in stale:
+            forget_raw_candidate(cid)
         task_log(task_id, "info", "candidate", f"{label} 保留 {kept} 个可下载候选，记录 {len(excluded_keys)} 个排除样本")
         if upgrade_above is None:
             record_search_outcome(task_id, to_int(item["id"]), kept, bool(site_failures))

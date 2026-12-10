@@ -60,15 +60,19 @@ class _Signals:
 def _note_active(signals: _Signals, item_id: int, torrent: dict[str, Any]) -> None:
     signals.downloading_active.add(item_id)
     signals.active.setdefault(item_id, []).append(torrent)
+    st = transfer_info(torrent)["state"]
     if long_stalled(torrent):
         if item_id not in signals.healthy:
             signals.stalled_long.add(item_id)
-            signals.transfer_states[item_id] = transfer_info(torrent)["state"]
+            signals.transfer_states[item_id] = st
         return
-    signals.healthy.add(item_id)
-    signals.newest_healthy[item_id] = max(signals.newest_healthy.get(item_id, 0), to_int(torrent.get("addedDate")))
-    signals.stalled_long.discard(item_id)
-    signals.transfer_states[item_id] = transfer_info(torrent)["state"]
+    if st == "downloading":
+        signals.healthy.add(item_id)
+        signals.newest_healthy[item_id] = max(signals.newest_healthy.get(item_id, 0), to_int(torrent.get("addedDate")))
+        signals.stalled_long.discard(item_id)
+        signals.transfer_states[item_id] = st
+    elif item_id not in signals.healthy and item_id not in signals.stalled_long:
+        signals.transfer_states[item_id] = st
 def _placeholders(values: Iterable[Any]) -> str:
     return ",".join("?" for _ in values)
 def _snapshot_item_ids(raw: Any) -> list[int] | None:
@@ -336,12 +340,17 @@ async def replaced_stalled_torrents(items: list[dict[str, Any]], live: list[dict
     for iid, torrents in signals.active.items():
         if not (newest := signals.newest_healthy.get(iid)):
             continue
-        healthy_names = {normalized_download_name(t.get("name")) for t in torrents if not long_stalled(t)}
-        for t in torrents:
+        candidates = [
+            t for t in torrents
+            if long_stalled(t) and to_int(t.get("addedDate")) < newest and HASH_PATTERN.fullmatch(_torrent_hash(t))
+        ]
+        if not candidates:
+            continue
+        removing_hashes = {_torrent_hash(t) for t in candidates}
+        kept_names = {normalized_download_name(t.get("name")) for t in torrents if _torrent_hash(t) not in removing_hashes}
+        for t in candidates:
             h = _torrent_hash(t)
-            if not long_stalled(t) or to_int(t.get("addedDate")) >= newest or not HASH_PATTERN.fullmatch(h):
-                continue
-            replaced[h] = {"item_id": iid, "hash": h, "name": str(t.get("name") or ""), "keep_data": normalized_download_name(t.get("name")) in healthy_names}
+            replaced[h] = {"item_id": iid, "hash": h, "name": str(t.get("name") or ""), "keep_data": normalized_download_name(t.get("name")) in kept_names}
     return list(replaced.values())
 def status_counts(films: list[dict[str, Any]]) -> dict[str, int]:
     counts = {**{s: 0 for s in FILM_STATUSES}, "all": len(films), **{f"issue:{i}": 0 for i in FILM_ISSUE_LABELS}, **{f"tier:{t}": 0 for t in QUALITY_TIERS}, "tier:unknown": 0, "watch:watched": 0, "watch:unwatched": 0}

@@ -94,3 +94,23 @@ class BackupTests(SeededPlaylistTestCase):
         self.assertTrue((directory / name).exists())
         await backup_routes.delete_backups(BackupDeletePayload(names=[name]))
         self.assertFalse((directory / name).exists())
+
+    async def test_failed_backup_leaves_no_partial_or_temp_files(self) -> None:
+        from unittest.mock import patch
+
+        class FailingConn:
+            def backup(self, _dest: object) -> None:
+                raise sqlite3.OperationalError("disk full")
+
+            def __enter__(self) -> FailingConn:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        with patch.object(backup_service, "connect", return_value=FailingConn()):
+            with self.assertRaises(sqlite3.OperationalError):
+                backup_service.create_backup()
+        directory = Path(settings.data_dir) / "backups"
+        self.assertEqual(list(directory.iterdir()), [])
+        self.assertEqual(await backup_routes.list_backups(), [])

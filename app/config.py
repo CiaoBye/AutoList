@@ -12,7 +12,7 @@ try:
 except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 REDACTED_SECRET = ""
-APP_VERSION = "3.25"
+APP_VERSION = "3.26"
 ACCESS_TOKEN_MIN_LENGTH, ACCESS_TOKEN_MAX_LENGTH = 32, 256
 PUBLIC_URL_SENSITIVE_QUERY_KEYS = {
     "api-key", "api_key", "apikey", "access_token", "authorization", "cookie", "password", "passwd",

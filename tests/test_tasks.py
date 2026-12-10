@@ -360,6 +360,35 @@ class AutomationStateMachineTests(IsolatedAppTestCase):
         self.assertEqual(notification["level"], "success")
         self.assertIn("处理完成", notification["title"])
 
+    async def test_emby_failure_preserves_library_state_and_skips_search(self) -> None:
+        from app.services import automation
+        playlist_id, item_ids = self._playlist_and_items(2)
+        with connect() as conn:
+            conn.execute(
+                "UPDATE playlist_items SET library_state='in_library',emby_item_id='emby-old',emby_image_tag='tag-old' WHERE id=?",
+                (item_ids[0],),
+            )
+            conn.execute(
+                "UPDATE playlist_items SET library_state='strm',emby_item_id='emby-strm',emby_image_tag='tag-strm' WHERE id=?",
+                (item_ids[1],),
+            )
+        run_id = self._automation_run(playlist_id)
+        items = [self._queue_item(playlist_id, item_ids[0], 1), self._queue_item(playlist_id, item_ids[1], 2)]
+        lib_mock = AsyncMock(side_effect=[RuntimeError("Emby 503"), ("unknown", None, None)])
+        search_mock = AsyncMock()
+        with patch.object(automation, "searchable_playlist_items", new=AsyncMock(return_value={"download_state": "known_empty", "items": items})), \
+             patch.object(automation, "library_details", new=lib_mock), \
+             patch.object(automation, "run_search", new=search_mock):
+            await automation.run_playlist_automation(run_id)
+        search_mock.assert_not_awaited()
+        with connect() as conn:
+            rows = conn.execute("SELECT id,library_state,emby_item_id,emby_image_tag FROM playlist_items ORDER BY rank_no").fetchall()
+            run = conn.execute("SELECT status,message FROM automation_runs WHERE id=?", (run_id,)).fetchone()
+        self.assertEqual((rows[0]["library_state"], rows[0]["emby_item_id"], rows[0]["emby_image_tag"]), ("in_library", "emby-old", "tag-old"))
+        self.assertEqual((rows[1]["library_state"], rows[1]["emby_item_id"], rows[1]["emby_image_tag"]), ("strm", "emby-strm", "tag-strm"))
+        self.assertEqual(run["status"], "partial")
+        self.assertIn("Emby 核对失败", run["message"] or "")
+
     async def test_scheduler_heartbeat_continues_during_long_tick(self) -> None:
         from app import state
         from app.services import automation
@@ -543,3 +572,62 @@ class TaskCancelRouteTests(IsolatedAppTestCase):
         with connect() as conn:
             row = conn.execute("SELECT status FROM search_tasks WHERE id=?", (task_id,)).fetchone()
         self.assertEqual(row["status"], "cancelled")
+
+    def test_no_connect_context_awaits_in_app(self) -> None:
+        """守卫测试：app/ 中任何 with connect() 代码块内不得跨 await，避免协程事务串扰。"""
+        import ast
+        from pathlib import Path
+
+        violations: list[str] = []
+        for path in sorted(Path("app").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.With, ast.AsyncWith)) and any(
+                    isinstance(item.context_expr, ast.Call)
+                    and isinstance(item.context_expr.func, ast.Name)
+                    and item.context_expr.func.id == "connect"
+                    for item in node.items
+                ):
+                    for sub in ast.walk(node):
+                        if isinstance(sub, (ast.Await, ast.AsyncFor, ast.AsyncWith)):
+                            violations.append(f"{path}:{node.lineno} -> await:{sub.lineno}")
+                            break
+        self.assertEqual(violations, [])
+
+    async def test_delete_playlist_cancel_does_not_entangle_concurrent_transaction(self) -> None:
+        from app import tasks
+        from app.api import playlists as playlist_routes
+
+        with connect() as conn:
+            playlist_id = to_int(conn.execute("INSERT INTO playlists(name,position,created_at) VALUES('待删片单',1,?)", (utc_now(),)).lastrowid)
+            task_id = to_int(conn.execute(
+                "INSERT INTO search_tasks(playlist_id,range_start,range_end,status,total,trigger,created_at,updated_at) VALUES(?,1,1,'running',1,'manual',?,?)",
+                (playlist_id, utc_now(), utc_now()),
+            ).lastrowid)
+        cancelling = asyncio.Event()
+        allow_exit = asyncio.Event()
+
+        async def slow_worker() -> None:
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelling.set()
+                await allow_exit.wait()
+                raise
+
+        worker = asyncio.create_task(slow_worker())
+        tasks.SEARCH.running[task_id] = worker
+        await asyncio.sleep(0)
+        with patch.object(playlist_routes.queries, "delete_playlist", side_effect=RuntimeError("模拟删单失败")):
+            deleter = asyncio.create_task(playlist_routes.delete_playlist(playlist_id))
+            await asyncio.wait_for(cancelling.wait(), timeout=2)
+            # 另一协程在删除片单等待取消期间独立写入并提交；随后外层删除抛错回滚，不应撤销这笔写入。
+            with connect() as conn:
+                other_id = to_int(conn.execute("INSERT INTO playlists(name,position,created_at) VALUES('并发写入片单',2,?)", (utc_now(),)).lastrowid)
+            allow_exit.set()
+            with self.assertRaisesRegex(RuntimeError, "模拟删单失败"):
+                await deleter
+        with connect() as conn:
+            row = conn.execute("SELECT name FROM playlists WHERE id=?", (other_id,)).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["name"], "并发写入片单")

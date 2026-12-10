@@ -59,7 +59,7 @@ class DatabaseMaintenanceTests(SeededPlaylistTestCase):
             self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
             self.assertEqual(conn.execute("PRAGMA busy_timeout").fetchone()[0], 5000)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(playlist_items)")}
-        self.assertTrue({"emby_item_id", "emby_image_tag"}.issubset(columns))
+        self.assertTrue({"emby_item_id", "emby_image_tag", "tmdb_overview"}.issubset(columns))
         with connect() as conn:
             playlist_columns = {row["name"] for row in conn.execute("PRAGMA table_info(playlists)")}
             task_columns = {row["name"] for row in conn.execute("PRAGMA table_info(search_tasks)")}

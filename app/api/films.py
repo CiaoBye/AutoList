@@ -1,5 +1,6 @@
 """影片：列表、详情、单片寻片与识别修正（重新识别、手动指定 TMDB）。"""
 from __future__ import annotations
+import asyncio
 from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -8,7 +9,7 @@ from ..config import settings
 from ..database import connect
 from ..domain.titles import canonical_item_title, canonical_item_year
 from ..logs import event_logger
-from ..queries.films import film_item, playlist_items, playlist_summaries, search_summary
+from ..queries.films import film_item, playlist_items, playlist_summaries, remember_artwork, remember_overview, search_summary
 from ..queries.search import insert_search_task, item_in_active_search
 from ..queries.sites import searchable_site_ids, site_display_rows
 from ..responses import FilmCleared, FilmDetail, FilmPage, FilmSearchStarted, FilmsUpgradeStarted, TmdbMatch
@@ -31,8 +32,9 @@ from ..services.films import (
 from ..services.history import projected_download_history
 from ..services.identity import identity_flag
 from ..services.library import hydrate_recent_emby_posters, library_details, summarize_versions
-from ..services.recognition import localize_media, recognize_item
+from ..services.recognition import TMDB_POSTER_PATH, localize_media, recognize_item, tmdb_overview
 from ..services.search import begin_search_task_slot, run_search
+from ..state import fetch_once
 from ..tasks import SEARCH
 from ..util import to_int
 router = APIRouter()
@@ -80,6 +82,32 @@ async def _library_versions(item: dict[str, Any]) -> list[dict[str, Any]]:
         return []
 def _best_tier(versions: list[dict[str, Any]]) -> int | None:
     return max(tiers) if (tiers := [v["tier"] for v in versions if v.get("tier")]) else None
+OVERVIEW_FETCH_TIMEOUT_SECONDS = 3.0
+async def _film_overview(item: dict[str, Any]) -> str | None:
+    cached = item.get("tmdb_overview")
+    if cached is not None:
+        return str(cached).strip() or None
+    tmdb_id = to_int(item.get("tmdb_id"))
+    if not tmdb_id or not settings.tmdb_api_key:
+        return None
+    try:
+        details = await asyncio.wait_for(
+            fetch_once(f"tmdb-detail:{tmdb_id}", lambda: TMDBClient().movie_details(tmdb_id)),
+            timeout=OVERVIEW_FETCH_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        return None
+    if not isinstance(details, dict):
+        return None
+    text = tmdb_overview(details) or ""
+    cand_bg = str(details.get("backdrop_path") or "")
+    bg_path = cand_bg if TMDB_POSTER_PATH.fullmatch(cand_bg) else None
+    with connect() as conn:
+        remember_overview(conn, to_int(item["id"]), tmdb_id, text)
+        if item.get("tmdb_backdrop_path") is None and bg_path:
+            remember_artwork(conn, to_int(item["id"]), tmdb_id, "tmdb_backdrop_path", bg_path)
+            item["tmdb_backdrop_path"] = bg_path
+    return text or None
 @router.get("/api/films/{item_id}", response_model=FilmDetail)
 async def film_detail(item_id: int) -> dict[str, Any]:
     with connect() as conn:
@@ -88,6 +116,7 @@ async def film_detail(item_id: int) -> dict[str, Any]:
         cand_rows, site_rows = latest_candidate_rows(conn, [item_id]).get(item_id, []), site_display_rows(conn)
         search, search_sites, searching_now = search_summary(conn, item_id), len(searchable_site_ids(conn)), item_in_active_search(conn, item["playlist_id"], item_id)
     await hydrate_recent_emby_posters([item])
+    overview = await _film_overview(item)
     history, film = await projected_download_history(limit=20, item_id=item_id), (await project_films([item]))[0]
     versions = await _library_versions(item) if film["library_state"] == "in_library" else []
     if versions:
@@ -99,7 +128,7 @@ async def film_detail(item_id: int) -> dict[str, Any]:
     for rec in history:
         rec["message"] = sanitize_sensitive_text(rec.get("message") or "", 300)
     return {
-        **film, "backdrop_url": backdrop_url(item), "playlist_name": item["playlist_name"], "library_checked_at": item.get("library_checked_at"),
+        **film, "backdrop_url": backdrop_url(item), "overview": overview, "playlist_name": item["playlist_name"], "library_checked_at": item.get("library_checked_at"),
         **candidate_view(cand_rows, site_rows), "next_search_at": item.get("next_search_at"),
         "identity_flag": identity_flag(item) if "no_eligible" in film["issues"] else None,
         "library_versions": versions if len(versions) > 1 else [], "library_tier": _best_tier(versions) or film.get("library_tier"),

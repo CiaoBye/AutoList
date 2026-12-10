@@ -240,7 +240,8 @@ class FanartPosterTests(FilmFixture):
         # 已确认 fanart.tv 没有海报的影片回到 TMDB 海报；未识别的影片没有海报。
         with connect() as conn:
             conn.execute("UPDATE playlist_items SET fanart_poster_url='' WHERE id=?", (self.items["missing"],))
-        detail = await film_routes.film_detail(self.items["missing"])
+        with patch("app.api.films.TMDBClient.movie_details", new=AsyncMock(return_value={})):
+            detail = await film_routes.film_detail(self.items["missing"])
         self.assertIn("/tmdb-poster", detail["poster_url"])
         unrecognized = await film_routes.film_detail(self.items["unrecognized"])
         self.assertIsNone(unrecognized["poster_url"])
@@ -1395,3 +1396,55 @@ class DuplicateVersionTests(FilmFixture):
         one = [{"name": "A.mkv", "size": 1, "resolution": None}]
         self.assertEqual((await self._detail_with(one))["library_versions"], [])
         self.assertEqual((await self._detail_with(RuntimeError("Emby 离线")))["library_versions"], [])
+
+
+class FilmOverviewTests(FilmFixture):
+    """影片简介：识别落库、详情按需拉取缓存、重识别切换与失败优雅降级。"""
+
+    def _overview(self, item_id: int) -> str | None:
+        with connect() as conn:
+            return conn.execute("SELECT tmdb_overview FROM playlist_items WHERE id=?", (item_id,)).fetchone()[0]
+
+    async def test_detail_fetches_caches_and_reuses_overview_and_backdrop(self) -> None:
+        settings.tmdb_api_key = "tmdb-test"
+        item_id = self.items["missing"]
+        details = AsyncMock(return_value={"overview": "  一段关于电影藏馆的故事。\n第二行。  ", "backdrop_path": "/bg_ok.jpg"})
+        with self._no_transmission(), patch("app.api.films.TMDBClient.movie_details", new=details):
+            first = await film_routes.film_detail(item_id)
+            second = await film_routes.film_detail(item_id)
+        self.assertEqual(first["overview"], "一段关于电影藏馆的故事。 第二行。")
+        self.assertEqual(second["overview"], first["overview"])
+        details.assert_awaited_once()
+        with connect() as conn:
+            row = conn.execute("SELECT tmdb_overview, tmdb_backdrop_path FROM playlist_items WHERE id=?", (item_id,)).fetchone()
+        self.assertEqual((row["tmdb_overview"], row["tmdb_backdrop_path"]), ("一段关于电影藏馆的故事。 第二行。", "/bg_ok.jpg"))
+
+    async def test_empty_overview_caches_sentinel_and_error_degrades_gracefully(self) -> None:
+        settings.tmdb_api_key = "tmdb-test"
+        empty_id = self.items["missing"]
+        fail_id = self.items["candidates"]
+        empty_mock = AsyncMock(return_value={"overview": "   "})
+        with self._no_transmission(), patch("app.api.films.TMDBClient.movie_details", new=empty_mock):
+            self.assertIsNone((await film_routes.film_detail(empty_id))["overview"])
+            self.assertIsNone((await film_routes.film_detail(empty_id))["overview"])
+        empty_mock.assert_awaited_once()
+        self.assertEqual(self._overview(empty_id), "")
+
+        fail_mock = AsyncMock(side_effect=RuntimeError("TMDB 超时"))
+        with self._no_transmission(), patch("app.api.films.TMDBClient.movie_details", new=fail_mock):
+            detail = await film_routes.film_detail(fail_id)
+        self.assertIsNone(detail["overview"])
+        self.assertIsNone(self._overview(fail_id))
+
+    async def test_persist_and_reidentify_update_or_reset_overview(self) -> None:
+        item_id = self.items["missing"]
+        persist_tmdb_item(item_id, {"id": 102, "title": "旧片", "original_title": "Old", "release_date": "2002-01-01", "overview": "初版简介"})
+        self.assertEqual(self._overview(item_id), "初版简介")
+        # 同一部片再次保存若无新简介则保留原值。
+        persist_tmdb_item(item_id, {"id": 102, "title": "旧片", "original_title": "Old", "release_date": "2002-01-01"})
+        self.assertEqual(self._overview(item_id), "初版简介")
+        # 换成另一部片时清空旧简介，或写入新简介。
+        film_service.reidentify_item(item_id, {"id": 999, "title": "新片", "original_title": "New", "release_date": "2020-01-01"})
+        self.assertIsNone(self._overview(item_id))
+        film_service.reidentify_item(item_id, {"id": 999, "title": "新片", "original_title": "New", "release_date": "2020-01-01", "overview": "新版简介"})
+        self.assertEqual(self._overview(item_id), "新版简介")

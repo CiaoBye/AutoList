@@ -364,7 +364,7 @@ def matches_query(film: dict[str, Any], query: str) -> bool:
     needle = query.strip().casefold()
     return not needle or any(v is not None and needle in str(v).casefold() for v in (film["title"], film["original_title"], film["imdb_id"], film["year"], film["rank_no"]))
 def reidentify_item(item_id: int, media: dict[str, Any], fallback_imdb: str | None = None) -> None:
-    from .recognition import tmdb_item_values, tmdb_original_language, tmdb_poster_path
+    from .recognition import tmdb_item_values, tmdb_original_language, tmdb_overview, tmdb_poster_path
     values = tmdb_item_values(media, fallback_imdb)
     with connect() as conn:
         old = conn.execute("SELECT tmdb_id FROM playlist_items WHERE id=?", (item_id,)).fetchone()
@@ -372,10 +372,11 @@ def reidentify_item(item_id: int, media: dict[str, Any], fallback_imdb: str | No
         conn.execute(
             "UPDATE playlist_items SET tmdb_id=?,tmdb_title=?,tmdb_original_title=?,tmdb_year=?,tmdb_imdb_id=?,tmdb_checked_at=?,"
             "tmdb_poster_path=?,tmdb_original_language=?,fanart_poster_url=NULL,fanart_backdrop_url=NULL,tmdb_backdrop_path=NULL,"
+            "tmdb_overview=COALESCE(?, CASE WHEN tmdb_id IS ? THEN tmdb_overview ELSE NULL END),"
             "tmdb_alt_titles_json=CASE WHEN tmdb_id IS ? THEN tmdb_alt_titles_json ELSE NULL END,"
             "tmdb_title_zh_checked_at=CASE WHEN tmdb_id IS ? THEN tmdb_title_zh_checked_at ELSE NULL END,"
             "emby_item_id=NULL,emby_image_tag=NULL,library_state='unknown',library_checked_at=NULL WHERE id=?",
-            (*values, tmdb_poster_path(media), tmdb_original_language(media), values[0], values[0], item_id),
+            (*values, tmdb_poster_path(media), tmdb_original_language(media), tmdb_overview(media), values[0], values[0], values[0], item_id),
         )
         stale: list[str] = []
         if changed:

@@ -17,6 +17,8 @@
 .page-head-sub { padding-bottom: var(--space-1); color: var(--muted); font-size: var(--fs-body); }
 .page-head-select { min-height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface); color: var(--ink); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-l); }
+.card.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-7) var(--space-5); color: var(--muted); text-align: center; }
+.card.empty strong { color: var(--ink); font-size: var(--fs-body); }
 .section-title { margin: 0; font-family: var(--font-heading); letter-spacing: var(--heading-tracking); font-weight: var(--heading-weight); font-size: var(--fs-xl); line-height: 1.3; }
 .section-title::before { content: var(--section-mark); display: inline-block; width: 4px; height: 0.8em; margin-right: var(--space-2); border-radius: var(--section-mark-radius); background: var(--section-mark-fill); box-shadow: var(--section-mark-glow); vertical-align: -0.04em; }
 .muted { color: var(--muted); }
@@ -74,6 +76,7 @@
 .skeleton-row .skeleton-line + .skeleton-line { margin-top: var(--space-2); }
 .skeleton-card-body { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-4); padding: var(--space-5); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
+.toolbar-flush { margin-bottom: 0; }
 .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .field > span { color: var(--muted); font-size: var(--fs-xs); }
 .field select, .field input { min-height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface); }
@@ -143,7 +146,9 @@
 .palette-item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); cursor: pointer; }
 .palette-item.is-active { background: var(--wash); }
 .palette-poster { flex: none; width: 32px; }
-.palette-poster .poster { padding: 2px; }
+/* 小尺寸缩略图不套主题装裱：去掉内框、齿孔与外框阴影，把画面完整留给海报。 */
+.palette-poster .poster { padding: 2px; border-width: 1px; box-shadow: none; --poster-inset: none; --poster-sprocket: none; --poster-sheen: none; }
+.palette-poster .poster::after { background: none; box-shadow: none; }
 .palette-poster .poster-title, .palette-poster .poster-rank { display: none; }
 .palette-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .palette-text strong, .palette-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -5,7 +5,7 @@ from typing import Any
 from ..util import rows_to_dicts, to_int, utc_now
 _RESET_IDENTITY = (
     "tmdb_id=NULL,tmdb_title=NULL,tmdb_original_title=NULL,tmdb_year=NULL,tmdb_imdb_id=NULL,tmdb_checked_at=NULL,"
-    "tmdb_poster_path=NULL,tmdb_original_language=NULL,fanart_poster_url=NULL,fanart_backdrop_url=NULL,tmdb_backdrop_path=NULL,"
+    "tmdb_poster_path=NULL,tmdb_original_language=NULL,fanart_poster_url=NULL,fanart_backdrop_url=NULL,tmdb_backdrop_path=NULL,tmdb_overview=NULL,"
     "library_state='unknown',library_checked_at=NULL,emby_item_id=NULL,emby_image_tag=NULL"
 )
 def playlist_exists(conn: sqlite3.Connection, playlist_id: int) -> bool:

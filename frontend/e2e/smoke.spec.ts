@@ -7,6 +7,22 @@ const ROUTES = [
 ];
 const WIDTHS = [1440, 1024, 768, 375];
 
+// 运行态顶栏文案最长的一档：寻片中 12 / 50；异常态取 2 项服务异常。
+const RUNNING_TASK = {
+  id: 7, parent_task_id: null, playlist_id: 1, trigger: "manual", status: "running",
+  range_start: 1, range_end: 50, total: 50, completed: 12, matched: 9, error_message: null,
+  created_at: "2026-01-01 00:00:00", updated_at: "2026-01-01 00:10:00",
+  attempt_summary: { total: 12, ok: 12, failed: 0 },
+};
+const connection = (failing: number) => ({
+  ok: failing === 0, message: "", version: "smoke",
+  providers: {
+    tmdb: { configured: true, ok: failing < 1 },
+    emby: { configured: true, ok: failing < 2 },
+    moviepilot: { configured: true, ok: true },
+  },
+});
+
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
@@ -58,6 +74,45 @@ test("四套主题可切换", async ({ page }) => {
 test("不存在的页面给出提示", async ({ page }) => {
   await page.goto("/#/nowhere");
   await expect(page.locator("body")).toContainText(/不存在|未找到/);
+});
+
+async function checkTopnavAt375(page: Page): Promise<void> {
+  const errors = watchErrors(page);
+  const overflow = () => page.evaluate(() => {
+    const nav = document.querySelector(".topnav");
+    return Math.max(document.documentElement.scrollWidth - window.innerWidth, nav ? nav.scrollWidth - nav.clientWidth : 0);
+  });
+  await page.route("**/api/search-tasks*", (route) => route.fulfill({ json: [RUNNING_TASK] }));
+  await page.route("**/api/connection*", (route) => route.fulfill({ json: connection(0) }));
+  await page.goto("/#/");
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator(".nav-status")).toHaveClass(/is-busy/);
+  await expect(page.locator(".nav-status-compact")).toHaveText("12/50");
+  await expect(page.locator(".nav-status-full")).toBeHidden();
+  expect(await overflow(), "寻片中 12 / 50 时顶栏溢出").toBeLessThanOrEqual(0);
+
+  await page.unroute("**/api/search-tasks*");
+  await page.unroute("**/api/connection*");
+  await page.route("**/api/search-tasks*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/connection*", (route) => route.fulfill({ json: connection(2) }));
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator(".nav-status")).toHaveClass(/is-bad/);
+  await expect(page.locator(".nav-status-compact")).toHaveText("2 异常");
+  expect(await overflow(), "2 项服务异常时顶栏溢出").toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+}
+
+test("375px 下顶栏忙碌与异常态不横向溢出", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await checkTopnavAt375(page);
+});
+
+test.describe("375px 触屏（控件高度 44px）", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+  test("顶栏忙碌与异常态不横向溢出", async ({ page }) => {
+    await checkTopnavAt375(page);
+  });
 });
 
 test("全局搜索可用快捷键打开并直达页面", async ({ page }) => {

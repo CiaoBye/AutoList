@@ -10,10 +10,10 @@ from ..config import settings
 from ..database import connect
 from ..logs import event_logger
 from ..queries.downloads import torrent_poster_path
-from ..queries.films import film_artwork, remember_artwork
+from ..queries.films import film_artwork, remember_artwork, remember_overview
 from ..security import safe_error
 from ..services.films import fanart_version
-from ..services.recognition import TMDB_POSTER_PATH
+from ..services.recognition import TMDB_POSTER_PATH, tmdb_overview
 from ..state import fetch_once, poster_cache, remember_poster
 from ..util import raster_image_media_type, to_int
 router = APIRouter()
@@ -30,6 +30,9 @@ def _require_recognized(item_id: int) -> dict[str, Any]:
 def _remember(item_id: int, tmdb_id: int, col: str, val: str) -> None:
     with connect() as conn:
         remember_artwork(conn, item_id, tmdb_id, col, val)
+def _remember_overview_from_details(item_id: int, tmdb_id: int, details: dict[str, Any]) -> None:
+    with connect() as conn:
+        remember_overview(conn, item_id, tmdb_id, tmdb_overview(details) or "", only_if_missing=True)
 async def _fetch_cached_image(
     cache_key: str, fetcher: Callable[[], Awaitable[tuple[bytes, Any]]], *,
     fail_label: str, invalid_label: str, swallow_event: str | None = None, item_id: int = 0, dedupe: bool = True,
@@ -80,6 +83,7 @@ async def playlist_item_tmdb_poster(item_id: int) -> Response:
         cand = str(details.get("poster_path") or "")
         poster_path = cand if TMDB_POSTER_PATH.fullmatch(cand) else ""
         _remember(item_id, to_int(row["tmdb_id"]), "tmdb_poster_path", poster_path)
+        _remember_overview_from_details(item_id, to_int(row["tmdb_id"]), details)
     return await _tmdb_poster_response(poster_path)
 @router.get("/api/downloads/{torrent_hash}/poster")
 async def download_poster(torrent_hash: str) -> Response:
@@ -118,11 +122,13 @@ async def playlist_item_backdrop(item_id: int, v: str = "") -> Response:
     if image is None and settings.tmdb_api_key:
         if tmdb_path is None:
             try:
-                cand = str((await TMDBClient().movie_details(tmdb_id)).get("backdrop_path") or "")
+                details = await TMDBClient().movie_details(tmdb_id)
             except Exception as exc:
                 raise HTTPException(502, f"TMDB 剧照信息读取失败：{safe_error(exc)}") from exc
+            cand = str(details.get("backdrop_path") or "")
             tmdb_path = cand if TMDB_POSTER_PATH.fullmatch(cand) else ""
             _remember(item_id, tmdb_id, "tmdb_backdrop_path", tmdb_path)
+            _remember_overview_from_details(item_id, tmdb_id, details)
         if tmdb_path and TMDB_POSTER_PATH.fullmatch(tmdb_path):
             chosen = chosen or tmdb_path
             image = await _fetch_cached_image(

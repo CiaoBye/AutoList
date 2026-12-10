@@ -6,7 +6,8 @@
 .pick-side .candidate-tools { justify-content: flex-start; }
 .pick-film { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--space-3); align-items: start; color: var(--ink); text-decoration: none; }
 .pick-film:hover { color: var(--ink); }
-.pick-poster .poster { padding: var(--space-2); border-radius: var(--radius-s); }
+.pick-poster .poster { padding: var(--space-2); border-width: 1px; border-radius: var(--radius-s); box-shadow: none; --poster-inset: none; --poster-sprocket: none; --poster-sheen: none; }
+.pick-poster .poster::after { background: none; box-shadow: none; }
 .pick-poster .poster-title { font-size: var(--fs-xs); }
 .pick-film-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .pick-film-text strong { font-size: var(--fs-l); line-height: 1.3; }

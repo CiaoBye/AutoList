@@ -32,17 +32,19 @@ export function ExcludedPanel({ summary, count, candidates, nextSearchAt, busy, 
           <div class="excluded-release-list">
             {candidates.map((c) => (
               <div key={c.id} class="candidate">
-                <div class="candidate-main">
-                  <span class="candidate-head"><ReleaseTitle className="candidate-name" title={c.title} url={c.detail_url} /></span>
-                  <span class="candidate-meta">
-                    <ReleaseFacts siteName={c.site_name} size={c.size} seeders={c.seeders} publishDate={c.publish_date} />
-                    {c.hit_and_run ? <span class="tag tag-hr" title="存在 H&R 保种要求，下载后需达标方可撤种">HR</span> : null}
-                    {c.exclusion_reason ? <span class="candidate-reason">{c.exclusion_reason}</span> : null}
-                  </span>
+                <div class="candidate-row">
+                  <div class="candidate-main">
+                    <span class="candidate-head"><ReleaseTitle className="candidate-name" title={c.title} url={c.detail_url} /></span>
+                    <span class="candidate-meta">
+                      <ReleaseFacts siteName={c.site_name} size={c.size} seeders={c.seeders} publishDate={c.publish_date} />
+                      {c.hit_and_run ? <span class="tag tag-hr" title="存在 H&R 保种要求，下载后需达标方可撤种">HR</span> : null}
+                      {c.exclusion_reason ? <span class="candidate-reason">{c.exclusion_reason}</span> : null}
+                    </span>
+                  </div>
+                  <button class="btn btn-small" type="button" disabled={busy || !c.context_available} title={c.context_available ? undefined : "候选已过期，请重新寻片"} onClick={() => onRelease(c)}>
+                    {c.context_available ? "放行并选定" : "已过期"}
+                  </button>
                 </div>
-                <button class="btn btn-small" type="button" disabled={busy || !c.context_available} title={c.context_available ? undefined : "候选已过期，请重新寻片"} onClick={() => onRelease(c)}>
-                  {c.context_available ? "放行并选定" : "已过期"}
-                </button>
               </div>
             ))}
           </div>

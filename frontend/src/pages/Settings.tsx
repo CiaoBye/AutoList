@@ -87,7 +87,7 @@ export function Settings({ section, onThemeChange }: { section: SettingsSection;
           ))}
         </nav>
         <div class="settings-content" key={section}>
-          {isOverview ? null : <a class="settings-back" href={href("/settings")}>‹ 设置</a>}
+          {isOverview ? null : <a class="settings-back" href={href("/settings")}>‹ 馆务</a>}
           {bodies[section]}
         </div>
       </div>

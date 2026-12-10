@@ -2015,6 +2015,17 @@
             "title": "Original Title",
             "type": "string"
           },
+          "overview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview"
+          },
           "playlist_id": {
             "title": "Playlist Id",
             "type": "integer"

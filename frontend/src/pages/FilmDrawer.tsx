@@ -44,9 +44,9 @@ function IdentityFix({ film, busy, onRun }: { film: FilmDetail; busy: boolean; o
     <details class="panel identity" open={film.status === "unrecognized"}>
       <summary>{film.status === "unrecognized" ? "识别这部影片" : "识别不对？"}</summary>
       <div class="identity-body">
-        {film.tmdb_id ? <span class="muted" style={{ fontSize: "13px" }}>当前对应 TMDB {film.tmdb_id}《{film.title}》</span> : null}
+        {film.tmdb_id ? <span class="muted identity-current">当前对应 TMDB {film.tmdb_id}《{film.title}》</span> : null}
         <span class="actions"><button class="btn btn-small" type="button" disabled={busy} onClick={() => void onRun(() => api(`/api/films/${film.id}/recognize`, { method: "POST", timeoutMs: 60000 }), "已重新识别")}>重新识别</button></span>
-        <form class="toolbar" style={{ marginBottom: 0 }} onSubmit={(e) => void search(e)}>
+        <form class="toolbar toolbar-flush" onSubmit={(e) => void search(e)}>
           <label class="field field-grow"><span>在 TMDB 中查找</span><input type="search" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} /></label>
           <button class="btn" type="submit" disabled={searching || !query.trim()}>{searching ? "查找中…" : "查找"}</button>
         </form>
@@ -70,14 +70,42 @@ function IdentityFix({ film, busy, onRun }: { film: FilmDetail; busy: boolean; o
     </details>
   );
 }
+/** 影片简介：超过三行时截断，并给出「展开全文 / 收起」；短简介不显示按钮。 */
+function Overview({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (expanded) return;
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setClamped(el.scrollHeight - el.clientHeight > 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+  return (
+    <div class="film-overview-block">
+      <p ref={ref} class={`film-overview${expanded ? "" : " is-clamped"}`}>{text}</p>
+      {clamped || expanded ? (
+        <button class="film-overview-toggle" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "展开全文"}</button>
+      ) : null}
+    </div>
+  );
+}
 export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const { busy, run } = useAction();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [backdropFailed, setBackdropFailed] = useState(false);
   const film = useLoad<FilmDetail>((signal) => api<FilmDetail>(`/api/films/${id}`, { signal }), [id], (d) => (d?.status === "searching" || d?.upgrade_searching ? 4000 : null), `film:${id}`);
   useEffect(() => { closeRef.current?.focus(); }, [id]);
+  useEffect(() => { setBackdropFailed(false); }, [id]);
   useEscClose(onClose, true, [id]);
   const act = (fn: () => Promise<unknown>, success: string) => run(fn, success, async () => { await film.reload(); onChanged(); });
   const data = film.data;
+  const backdrop = data?.backdrop_url && !backdropFailed ? data.backdrop_url : null;
   const search = () => act(() => api(`/api/films/${id}/search`, { method: "POST" }), "已开始寻片");
   const toggle = (cid: string) => {
     if (!data?.candidates.some((c) => c.site_options.some((o) => o.id === cid && o.in_selection))) rememberLastPick(id);
@@ -86,9 +114,10 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
   return (
     <DrawerLayer>
       <button class="drawer-backdrop" type="button" aria-label="关闭影片详情" tabIndex={-1} onClick={onClose} />
-      <aside class="drawer drawer-film" role="dialog" aria-modal="true" aria-labelledby="film-title">
+      <aside class={`drawer drawer-film${backdrop ? " has-backdrop" : ""}`} role="dialog" aria-modal="true" aria-labelledby="film-title">
+        {backdrop ? <div class="film-backdrop" aria-hidden="true"><img src={backdrop} alt="" decoding="async" onError={() => setBackdropFailed(true)} /></div> : null}
         <div class="drawer-head">
-          <span class="mono muted" style={{ fontSize: "13px" }}>
+          <span class="mono muted drawer-head-meta">
             {data ? <>{data.rank_no ? <span class="rank-no">{rankDigits(data.rank_no)}</span> : "—"} · {data.playlist_name}</> : "影片详情"}
           </span>
           <button ref={closeRef} class="btn icon-btn" type="button" aria-label="关闭详情" onClick={onClose}>
@@ -109,6 +138,7 @@ export function FilmDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
                 {data.status === "in_library" ? <span class="muted film-emby">Emby 中已有实体文件 · 最近检查 {formatTime(data.library_checked_at)}{data.watched === true ? " · 已看过" : data.watched === false ? " · 还没看" : ""}</span> : null}
               </div>
             </div>
+            {data.overview ? <Overview text={data.overview} /> : null}
             {data.status !== "in_library" ? (
               <ol class="steps" aria-label="入馆进度">
                 {buildSteps(data).map((s) => (

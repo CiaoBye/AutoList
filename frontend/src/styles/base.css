@@ -6,6 +6,9 @@ a:hover { color: var(--accent-hover); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button, input, select { font: inherit; color: inherit; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* 跳到正文：平时不占位、不顶动顶栏；聚焦时浮现在左上角。 */
+.skip-link { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip-link:focus { position: fixed; top: var(--space-2); left: var(--space-2); z-index: 100; display: inline-flex; align-items: center; width: auto; height: auto; min-height: var(--control-h); overflow: visible; clip: auto; padding: 0 var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface); color: var(--ink); font-size: var(--fs-m); box-shadow: var(--shadow-lift); cursor: pointer; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .num { font-variant-numeric: tabular-nums; }
 .serif { font-family: var(--font-heading); letter-spacing: var(--heading-tracking); font-weight: var(--heading-weight); }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { ImportDialog } from "../components/ImportDialog";
 import { Poster } from "../components/Poster";
@@ -33,6 +33,9 @@ export function Films({ route }: { route: Route }) {
   const [importing, setImporting] = useState(false);
   const [range, setRange] = useState({ start: "", end: "" });
   const [picked, setPicked] = useState<number[]>([]);
+  const [openPanel, setOpenPanel] = useState<"filters" | "range" | null>(null);
+  const filtersRef = useRef<HTMLDetailsElement>(null);
+  const rangeRef = useRef<HTMLDetailsElement>(null);
   const debounce = useRef<number | undefined>(undefined);
   const params = { playlist: showAll ? "all" : playlist, status: status === "all" ? null : status, q: query || null, view: view === "grid" ? null : view };
   const listHref = (overrides: Record<string, string | number | null>) => href("/films", { ...params, page: page > 1 ? page : null, ...overrides });
@@ -49,15 +52,26 @@ export function Films({ route }: { route: Route }) {
     `films:${playlist}:${status}:${query}:${page}`,
   );
   useEffect(() => setDraft(query), [query]);
+  // 两个筛选面板互斥：点外部、按 Escape 或选完筛选项都会收起。
+  useLayoutEffect(() => {
+    if (!openPanel) return;
+    const el = openPanel === "filters" ? filtersRef.current : rangeRef.current;
+    const onPointer = (e: MouseEvent) => { if (el && e.target instanceof Node && !el.contains(e.target)) setOpenPanel(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpenPanel(null); el?.querySelector("summary")?.focus(); } };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onPointer); document.removeEventListener("keydown", onKey); };
+  }, [openPanel]);
   useEffect(() => () => window.clearTimeout(debounce.current), []);
+  const basePath = route.filmId !== null ? `/films/${route.filmId}` : "/films";
   useEffect(() => {
     if (!playlistParam && films.error?.status === 404 && readCurrentPlaylist()) {
-      forgetCurrentPlaylist(); navigate(href("/films", { ...params, playlist: null, page: null }), true);
+      forgetCurrentPlaylist(); navigate(href(basePath, { ...params, playlist: null, page: null }), true);
     }
   }, [films.error]);
   useEffect(() => {
     const first = films.data?.playlists[0]?.id;
-    if (!showAll && !playlist && first) { rememberCurrentPlaylist(first); navigate(href("/films", { ...params, playlist: first, page: null }), true); }
+    if (!showAll && !playlist && first) { rememberCurrentPlaylist(first); navigate(href(basePath, { ...params, playlist: first, page: null }), true); }
   }, [films.data, showAll, playlist]);
   const onSearchInput = (value: string) => {
     setDraft(value); window.clearTimeout(debounce.current);
@@ -79,6 +93,7 @@ export function Films({ route }: { route: Route }) {
     const start = Number(range.start), end = Number(range.end || range.start);
     if (!playlistId || !start || !end) return;
     if (end < start) { toast.show("结束序号不能小于起始序号"); return; }
+    setOpenPanel(null);
     void run(() => api<SearchTaskStarted>("/api/search-tasks", { method: "POST", body: { playlist_id: playlistId, scope: "range", range_start: start, range_end: end } }), (r) => `已开始为序号 ${start}–${end} 寻片（${r.total} 部）`, () => films.reload());
   };
   const upgradeMode = status === "issue:upgradable";
@@ -118,9 +133,9 @@ export function Films({ route }: { route: Route }) {
               <a class="chip" aria-current="true" href={href("/films", { ...params, status: null, page: null })} title={`取消“${activeSecondary.label}”筛选`}>{activeSecondary.label} <span class="count">{activeSecondary.count}</span> ×</a>
             ) : null}
             {issueKeys.length || watchKeys.length || tierKeys.length ? (
-              <details class="more-filters">
-                <summary class="btn">更多筛选</summary>
-                <div class="panel card">
+              <details class="more-filters" ref={filtersRef} open={openPanel === "filters"}>
+                <summary class="btn" aria-expanded={openPanel === "filters"} onClick={(e) => { e.preventDefault(); setOpenPanel((p) => (p === "filters" ? null : "filters")); }}>更多筛选</summary>
+                <div class="panel card" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpenPanel(null); }}>
                   {issueKeys.length ? (
                     <><h3>标记</h3><div class="chips">{issueKeys.map((i) => <a key={i} class={`chip chip-small ${UPGRADE_ISSUES.includes(i) ? "chip-upgrade" : "chip-issue"}`} aria-current={status === `issue:${i}` ? "true" : undefined} href={href("/films", { ...params, status: `issue:${i}`, page: null })}>{ISSUE_LABELS[i]} <span class="count">{counts[`issue:${i}`]}</span></a>)}</div></>
                   ) : null}
@@ -136,10 +151,10 @@ export function Films({ route }: { route: Route }) {
           </div>
         ) : <span class="grow" />}
         <input class="films-search" type="search" aria-label="查找影片" value={draft} placeholder="查找片名、年份或 IMDb" onInput={(e) => onSearchInput((e.target as HTMLInputElement).value)} />
-        <details class="range-search">
-          <summary class="btn">按序号寻片</summary>
+        <details class="range-search" ref={rangeRef} open={openPanel === "range"}>
+          <summary class="btn" aria-expanded={openPanel === "range"} onClick={(e) => { e.preventDefault(); setOpenPanel((p) => (p === "range" ? null : "range")); }}>按序号寻片</summary>
           <form class="range-form card" onSubmit={runRange}>
-            <div class="toolbar" style={{ marginBottom: 0 }}>
+            <div class="toolbar toolbar-flush">
               <label class="field"><span>从</span><input type="number" min={1} value={range.start} onInput={(e) => setRange({ ...range, start: (e.target as HTMLInputElement).value })} style={{ width: "96px" }} /></label>
               <label class="field"><span>到</span><input type="number" min={1} value={range.end} placeholder={range.start} onInput={(e) => setRange({ ...range, end: (e.target as HTMLInputElement).value })} style={{ width: "96px" }} /></label>
               <button class="btn btn-primary" type="submit" disabled={busy || !playlistId || !range.start}>寻片</button>

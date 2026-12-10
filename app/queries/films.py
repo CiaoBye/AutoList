@@ -33,8 +33,8 @@ def playlist_items(conn: Any, playlist_id: int | None) -> list[dict[str, Any]]:
     return [dict(r) for r in result]
 def film_item(conn: Any, item_id: int, *, with_playlist: bool = False) -> dict[str, Any] | None:
     sql = (
-        f"SELECT {FILM_ITEM_COLUMNS}, p.name AS playlist_name FROM playlist_items i JOIN playlists p ON p.id=i.playlist_id WHERE i.id=?"
-        if with_playlist else f"SELECT {FILM_ITEM_COLUMNS} FROM playlist_items i WHERE i.id=?"
+        f"SELECT {FILM_ITEM_COLUMNS}, i.tmdb_overview, p.name AS playlist_name FROM playlist_items i JOIN playlists p ON p.id=i.playlist_id WHERE i.id=?"
+        if with_playlist else f"SELECT {FILM_ITEM_COLUMNS}, i.tmdb_overview FROM playlist_items i WHERE i.id=?"
     )
     row = conn.execute(sql, (item_id,)).fetchone()  # nosec B608
     return dict(row) if row else None
@@ -65,6 +65,9 @@ def remember_artwork(conn: Any, item_id: int, tmdb_id: int, column: str, value: 
     if column not in ARTWORK_COLUMNS:
         raise ValueError(f"unknown artwork column: {column}")
     conn.execute(f"UPDATE playlist_items SET {column}=? WHERE id=? AND tmdb_id=?", (value, item_id, tmdb_id))  # nosec B608
+def remember_overview(conn: Any, item_id: int, tmdb_id: int, overview: str, *, only_if_missing: bool = False) -> None:
+    cond = " AND tmdb_overview IS NULL" if only_if_missing else ""
+    conn.execute(f"UPDATE playlist_items SET tmdb_overview=? WHERE id=? AND tmdb_id=?{cond}", (overview, item_id, tmdb_id))  # nosec B608
 def item_ids_by_tmdb(conn: Any, tmdb_id: int) -> list[int]:
     return [int(r[0]) for r in conn.execute("SELECT id FROM playlist_items WHERE tmdb_id=? AND library_state!='in_library'", (tmdb_id,)).fetchall()]
 def films_awaiting_library(conn: Any, limit: int, item_ids: list[int] | None = None) -> list[dict[str, Any]]:

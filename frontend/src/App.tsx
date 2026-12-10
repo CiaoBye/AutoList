@@ -34,11 +34,14 @@ function StatusIndicator() {
   const detail = providers.map(([n, v]) => `${n} ${v.ok ? "正常" : v.configured === false ? "未配置" : "异常"}`).join("，");
   const searching = active.length > 0;
   const label = searching ? `寻片中 ${completed} / ${total}` : failing ? `${failing} 项服务异常` : status.data ? "服务正常" : "服务检测中";
+  const compact = searching ? `${completed}/${total}` : failing ? `${failing} 异常` : status.data ? "正常" : "检测中";
   const tone = searching ? "is-busy" : failing ? "is-bad" : status.data ? "is-ok is-quiet" : "is-quiet";
   const title = searching ? `寻片进行中${detail ? `（${detail}）` : ""}，查看寻片进度` : `${label}${detail ? `：${detail}` : ""}，打开往来`;
   return (
     <a class={`nav-status ${tone}`} href={searching ? href("/timeline", { task: active[0].id }) : href("/settings/services")} role="status" title={title} aria-label={title}>
-      <span class="dot" aria-hidden="true" /><span class="nav-status-text">{label}</span>
+      <span class="dot" aria-hidden="true" />
+      <span class="nav-status-text nav-status-full">{label}</span>
+      <span class="nav-status-text nav-status-compact" aria-hidden="true">{compact}</span>
     </a>
   );
 }
@@ -84,9 +87,7 @@ export function App() {
   return (
     <ToastContext.Provider value={{ show }}>
       <div key={epoch}>
-        <button class="visually-hidden" type="button" onClick={() => document.getElementById("main-content")?.focus()}
-          onFocus={(e) => (e.currentTarget as HTMLElement).classList.remove("visually-hidden")}
-          onBlur={(e) => (e.currentTarget as HTMLElement).classList.add("visually-hidden")}>跳到正文</button>
+        <button class="skip-link" type="button" onClick={() => document.getElementById("main-content")?.focus()}>跳到正文</button>
         <header class="topnav">
           <a class="brand" href={href("/")}><img src="/assets/logo.svg" alt="" width="32" height="32" /><strong>AutoList</strong><span>电影藏馆</span></a>
           <nav class="nav-links" aria-label="主导航">

@@ -13,10 +13,11 @@ from ..logs import event_logger
 from ..security import safe_error
 from ..util import to_int, utc_now
 TMDB_POSTER_PATH = re.compile(r"/[A-Za-z0-9_-]{1,120}\.(?:jpg|jpeg|png|webp)")
-LOCALIZED_FIELDS = ("title", "original_title", "release_date", "poster_path", "original_language")
+LOCALIZED_FIELDS = ("title", "original_title", "release_date", "poster_path", "original_language", "overview")
 HAN = re.compile(r"[\u4e00-\u9fff]")
 ZH_REGION_ORDER = ("CN", "SG", "HK", "TW")
 MAX_ALT_TITLES = 20
+MAX_OVERVIEW_CHARS = 600
 def analyze_candidate(
     title: str, index: int, config: dict[str, str], torrent: dict[str, Any] | None = None, policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -202,6 +203,9 @@ def tmdb_poster_path(media: dict[str, Any]) -> str | None:
 def tmdb_original_language(media: dict[str, Any]) -> str | None:
     value = str(media.get("original_language") or "").strip().lower()
     return "zh" if value == "cn" else (value if re.fullmatch(r"[a-z]{2}", value) else None)
+def tmdb_overview(media: dict[str, Any]) -> str | None:
+    text = re.sub(r"\s+", " ", str(media.get("overview") or "")).strip()
+    return text[:MAX_OVERVIEW_CHARS] if text else None
 def persist_tmdb_item(item_id: int, media: dict[str, Any], fallback_imdb: str | None = None) -> None:
     values = tmdb_item_values(media, fallback_imdb)
     with connect() as conn:
@@ -210,10 +214,11 @@ def persist_tmdb_item(item_id: int, media: dict[str, Any], fallback_imdb: str | 
             "tmdb_alt_titles_json=CASE WHEN tmdb_id IS ? THEN tmdb_alt_titles_json ELSE NULL END,"
             "fanart_backdrop_url=CASE WHEN tmdb_id IS ? THEN fanart_backdrop_url ELSE NULL END,"
             "tmdb_backdrop_path=CASE WHEN tmdb_id IS ? THEN tmdb_backdrop_path ELSE NULL END,"
+            "tmdb_overview=COALESCE(?, CASE WHEN tmdb_id IS ? THEN tmdb_overview ELSE NULL END),"
             "tmdb_title_zh_checked_at=CASE WHEN tmdb_id IS ? THEN tmdb_title_zh_checked_at ELSE NULL END,"
             "tmdb_id=?,tmdb_title=?,tmdb_original_title=?,tmdb_year=?,tmdb_imdb_id=?,tmdb_checked_at=?,"
             "tmdb_poster_path=COALESCE(?, tmdb_poster_path),tmdb_original_language=COALESCE(?, tmdb_original_language) WHERE id=?",
-            (values[0], values[0], values[0], values[0], values[0], *values, tmdb_poster_path(media), tmdb_original_language(media), item_id),
+            (values[0], values[0], values[0], values[0], tmdb_overview(media), values[0], values[0], *values, tmdb_poster_path(media), tmdb_original_language(media), item_id),
         )
         if not has_han(values[1]):
             conn.execute("UPDATE playlist_items SET tmdb_title_zh_checked_at=NULL WHERE id=?", (item_id,))

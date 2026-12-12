@@ -2,6 +2,20 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.27 - 2026-12-12
+
+### 修复
+
+- **官方 API 站点档案更新与接口兼容修复**：
+  - 在 `app/sites/profiles.py` 为 `official_api_site` 档案补充新域名 `uhddolby.com`（置前并保留旧域名兼容），修复域名迁移后 `profile_for()` 与 `/api/sites` 回落为通用 `nexusphp` 的问题。
+  - 修复 `app/sites/official_api_site.py` 三处实测不兼容问题：`search_url()` 改为沿用站点主站主机（并将裸域 `uhddolby.com` 规范化为 `www.uhddolby.com`）请求 `/api/v1/torrent/search`，避免无 DNS 记录的 `api.` 子域导致连接失败；促销解析改读 `sp_state`（修正此前误读时间类型字段 `promotion_time_type` 导致折扣错判），补齐 `2X FREE`（`4 → 0.0`）与 `2X 50%`（`6 → 0.5`）下载系数，并按 `promotion_time_type == 2` 回填有效的 `promotion_until`。
+- **遗留旧域名平滑迁移（schema v23）**：
+  - 在 `app/migrations.py` 新增 `v23` 迁移，按 `urlparse` 精确匹配主机名（避免子串匹配误伤 `uhddolby.com` / `ptchdbits.co`），将历史库或恢复备份中的 `hddolby.com` / `chdbits.co` 站点地址自动更新为 `www.uhddolby.com` / `ptchdbits.co`。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（559 个，含官方 API `sp_state`/促销时段/`www.uhddolby.com` 端点与 `v23` 迁移边界测试）、`frontend/` `npm run build`、Playwright 冒烟测试（`PW_CHANNEL=chrome`，10/10 通过）与 `git diff --check` 全部通过。
+
 ## 3.26 - 2026-12-10
 
 ### 修复

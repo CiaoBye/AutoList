@@ -41,7 +41,8 @@ from tests.support import IsolatedAppTestCase, SeededPlaylistTestCase
 
 # 两个有专用规则的站点域名只在站点档案里出现，测试从档案里取。
 ALT_HOST = next(profile.domains[0] for profile in PROFILES if profile.key == "alt_layout")
-API_HOST = next(profile.domains[0] for profile in PROFILES if profile.framework == "official_api")
+API_HOSTS = next(profile.domains for profile in PROFILES if profile.framework == "official_api")
+API_HOST = API_HOSTS[0]
 FIXTURES = Path(__file__).parent / "fixtures" / "sites"
 NOW = datetime(2026, 9, 28)
 
@@ -176,8 +177,10 @@ class RealPageTests(unittest.TestCase):
 class ProfileTests(unittest.TestCase):
     def test_profiles_follow_domains_and_api_keys(self) -> None:
         self.assertEqual(profile_for(f"https://{ALT_HOST}/").key, "alt_layout")
-        self.assertEqual(profile_for(f"https://www.{API_HOST}/").key, "nexusphp")
-        self.assertEqual(profile_for(f"https://www.{API_HOST}/", has_api_key=True).key, "official_api_site")
+        for host in API_HOSTS:
+            self.assertEqual(profile_for(f"https://www.{host}/").key, "nexusphp")
+            self.assertEqual(profile_for(f"https://www.{host}/", has_api_key=True).key, "official_api_site")
+            self.assertEqual(profile_for(f"https://{host}/", has_api_key=True).key, "official_api_site")
         self.assertEqual(profile_for("https://unknown-tracker.example/").key, "nexusphp")
 
     def test_search_params(self) -> None:
@@ -236,18 +239,58 @@ class ProfileTests(unittest.TestCase):
 
 class OfficialApiTests(unittest.TestCase):
     def test_request_and_results(self) -> None:
-        self.assertEqual(search_url(f"https://www.{API_HOST}/"), f"https://api.{API_HOST}/api/v1/torrent/search")
+        self.assertEqual(search_url(f"https://www.{API_HOST}/"), f"https://www.{API_HOST}/api/v1/torrent/search")
+        self.assertEqual(search_url(f"https://{API_HOST}/"), f"https://www.{API_HOST}/api/v1/torrent/search")
         self.assertEqual(request_body("Cure", "tt0123948")["keyword"], "tt0123948")
-        payload = {"data": [{
-            "id": 120202, "name": "Cure 1997 1080p BluRay x265-FRDS", "small_descr": "X圣治", "size": 9000,
-            "seeders": 3, "leechers": 1, "times_completed": 7, "added": "2026-01-02 03:04:05",
-            "promotion_time_type": 2, "downhash": "abc", "imdb_id": "tt0123948", "tmdb_id": 36095,
-        }]}
-        [torrent] = parse_results(payload, f"https://www.{API_HOST}/")
-        self.assertEqual((torrent.download_factor, torrent.labels, torrent.tmdb_id), (0.0, ["FREE"], 36095))
-        self.assertEqual(torrent.download_url, f"https://www.{API_HOST}/download.php?id=120202&downhash=abc")
-        with self.assertRaisesRegex(errors.ApiError, "密钥无效"):
-            parse_results({"error": {"message": "密钥无效"}}, f"https://www.{API_HOST}/")
+        payload = {"status": 0, "data": [
+            {
+                "id": 120202, "name": "Cure 1997 1080p BluRay x265-FRDS", "small_descr": "X圣治", "size": 9000,
+                "seeders": 3, "leechers": 1, "times_completed": 7, "added": "2026-01-02 03:04:05",
+                "sp_state": 2, "promotion_time_type": 2, "promotion_until": "2026-12-14 22:30:46",
+                "downhash": "abc", "imdb_id": "tt0123948", "tmdb_id": 36095, "hr": 0,
+            },
+            {
+                "id": 120203, "name": "The Godfather 1972 2160p BluRay x265-FRDS", "small_descr": "教父", "size": 20000,
+                "seeders": 5, "leechers": 0, "times_completed": 11, "added": "2026-08-29 12:32:35",
+                "sp_state": 5, "promotion_time_type": 0, "promotion_until": "0000-00-00 00:00:00",
+                "downhash": "def", "imdb_id": None, "tmdb_id": 238, "hr": 1,
+            },
+            {
+                "id": 120204, "name": "Ran 1985 2160p BluRay x265-FRDS", "small_descr": "乱", "size": 30000,
+                "seeders": 4, "leechers": 0, "times_completed": 2, "added": "2026-09-01 00:00:00",
+                "sp_state": 4, "promotion_time_type": 2, "promotion_until": "2026-12-12 23:27:38",
+                "downhash": "ghi", "imdb_id": None, "tmdb_id": None, "hr": "0",
+            },
+            {
+                "id": 120205, "name": "Kagemusha 1980 1080p BluRay x265-FRDS", "small_descr": "影武者", "size": 15000,
+                "seeders": 2, "leechers": 0, "times_completed": 1, "added": "2026-09-02 00:00:00",
+                "sp_state": 6, "promotion_time_type": 2, "promotion_until": "2026-12-15 00:00:00",
+                "downhash": "jkl",
+            },
+            {
+                "id": 120206, "name": "Normal 2020 1080p BluRay x265-FRDS", "small_descr": "", "size": 10000,
+                "seeders": 1, "leechers": 0, "times_completed": 0, "added": "2026-09-03 00:00:00",
+                "sp_state": 1, "promotion_time_type": 2, "promotion_until": "2026-12-16 00:00:00",
+                "downhash": "mno",
+            },
+            {
+                "id": 120207, "name": "Perm30 2020 1080p BluRay x265-FRDS", "small_descr": "", "size": 10000,
+                "seeders": 1, "leechers": 0, "times_completed": 0, "added": "2026-09-04 00:00:00",
+                "sp_state": 7, "promotion_time_type": 1, "promotion_until": "2026-12-16 00:00:00",
+                "downhash": "pqr",
+            },
+        ]}
+        rows = parse_results(payload, f"https://www.{API_HOST}/")
+        self.assertEqual(len(rows), 6)
+        self.assertEqual((rows[0].download_factor, rows[0].upload_factor, rows[0].labels, rows[0].promotion_until, rows[0].tmdb_id, rows[0].hit_and_run), (0.0, 1.0, ["FREE"], "2026-12-14 22:30:46", 36095, False))
+        self.assertEqual(rows[0].download_url, f"https://www.{API_HOST}/download.php?id=120202&downhash=abc")
+        self.assertEqual((rows[1].download_factor, rows[1].upload_factor, rows[1].labels, rows[1].promotion_until, rows[1].hit_and_run), (0.5, 1.0, ["50%"], None, True))
+        self.assertEqual((rows[2].download_factor, rows[2].upload_factor, rows[2].labels, rows[2].promotion_until, rows[2].hit_and_run), (0.0, 2.0, ["FREE", "2X"], "2026-12-12 23:27:38", False))
+        self.assertEqual((rows[3].download_factor, rows[3].upload_factor, rows[3].labels, rows[3].promotion_until), (0.5, 2.0, ["50%", "2X"], "2026-12-15 00:00:00"))
+        self.assertEqual((rows[4].download_factor, rows[4].upload_factor, rows[4].labels, rows[4].promotion_until), (1.0, 1.0, [], None))
+        self.assertEqual((rows[5].download_factor, rows[5].upload_factor, rows[5].labels, rows[5].promotion_until), (0.3, 1.0, ["30%"], None))
+        with self.assertRaisesRegex(errors.ApiError, "Illegal api key"):
+            parse_results({"status": 30001, "error": {"message": "Illegal api key", "details": ""}}, f"https://www.{API_HOST}/")
 
 
 class EngineTests(IsolatedAppTestCase):
@@ -268,12 +311,13 @@ class EngineTests(IsolatedAppTestCase):
 
     async def test_official_api_with_api_key_uses_the_api(self) -> None:
         site = {"name": "站点D", "base_url": f"https://www.{API_HOST}", "api_key": "k", "cookie": ""}
-        response = httpx.Response(200, json={"data": []}, request=httpx.Request("POST", f"https://api.{API_HOST}/api/v1/torrent/search"))
+        api_endpoint = f"https://www.{API_HOST}/api/v1/torrent/search"
+        response = httpx.Response(200, json={"data": []}, request=httpx.Request("POST", api_endpoint))
         request = AsyncMock(return_value=response)
         with patch("app.sites.engine.safe_request", new=request):
             self.assertEqual(await search(site, "Cure"), [])
         call = request.await_args
-        self.assertEqual((call.args[1], call.args[2], call.kwargs["headers"]["x-api-key"]), ("POST", f"https://api.{API_HOST}/api/v1/torrent/search", "k"))
+        self.assertEqual((call.args[1], call.args[2], call.kwargs["headers"]["x-api-key"]), ("POST", api_endpoint, "k"))
 
     async def test_check_falls_back_to_title_and_reports_empty(self) -> None:
         site = {"name": "站"}
@@ -468,6 +512,20 @@ class SiteApiTests(SeededPlaylistTestCase):
         with self.assertRaises(HTTPException) as missing:
             await site_routes.site_secrets(site_id + 999, Response())
         self.assertEqual(missing.exception.status_code, 404)
+
+    async def test_official_api_profile_is_exposed_by_sites_listing_only_with_api_key(self) -> None:
+        with connect() as conn:
+            with_key = to_int(conn.execute(
+                "INSERT INTO pt_sites(name,adapter,base_url,api_key,created_at) VALUES(?,?,?,?,?)",
+                ("官方接口有密钥", "nexusphp", f"https://www.{API_HOST}", "secret-key", utc_now()),
+            ).lastrowid)
+            without_key = to_int(conn.execute(
+                "INSERT INTO pt_sites(name,adapter,base_url,api_key,created_at) VALUES(?,?,?,?,?)",
+                ("官方接口无密钥", "nexusphp", f"https://www.{API_HOST}/", "", utc_now()),
+            ).lastrowid)
+        by_id = {row["id"]: row for row in await site_routes.sites()}
+        self.assertEqual(by_id[with_key]["profile"], "official_api_site")
+        self.assertEqual(by_id[without_key]["profile"], "nexusphp")
 
     async def test_local_site_list_does_not_call_moviepilot(self) -> None:
         with connect() as conn:

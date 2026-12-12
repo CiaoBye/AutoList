@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.parse import urlparse, urlunparse
 from .security import sanitize_sensitive_text
 from .util import resource_fingerprint
 def _cols(spec: str) -> dict[str, str]:
@@ -60,6 +61,25 @@ def _sanitize_stored_messages(conn: sqlite3.Connection) -> None:
         for row in conn.execute(f"SELECT rowid AS _rowid_,{col} AS value FROM {table} WHERE {col} IS NOT NULL AND {col}!=''").fetchall():
             if (cleaned := sanitize_sensitive_text(row["value"], limit)) != row["value"]:
                 conn.execute(f"UPDATE {table} SET {col}=? WHERE rowid=?", (cleaned, row["_rowid_"]))
+_LEGACY_SITE_DOMAINS: tuple[tuple[str, str], ...] = (("hddolby.com", "www.uhddolby.com"), ("chdbits.co", "ptchdbits.co"))
+def _rewrite_legacy_site_url(value: str | None) -> str:
+    raw = str(value or "")
+    if not (stripped := raw.strip()):
+        return raw
+    parsed = urlparse(stripped)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return raw
+    for old_domain, new_host in _LEGACY_SITE_DOMAINS:
+        if host == old_domain or host.endswith(f".{old_domain}"):
+            netloc = f"{new_host}:{parsed.port}" if parsed.port else new_host
+            return urlunparse((parsed.scheme or "https", netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
+    return raw
+def _migrate_legacy_site_domains(conn: sqlite3.Connection) -> None:
+    for row in conn.execute("SELECT id, base_url, rss_url, icon_url FROM pt_sites").fetchall():
+        base_url, rss_url, icon_url = _rewrite_legacy_site_url(row["base_url"]), _rewrite_legacy_site_url(row["rss_url"]), _rewrite_legacy_site_url(row["icon_url"])
+        if (base_url, rss_url, icon_url) != (str(row["base_url"] or ""), str(row["rss_url"] or ""), str(row["icon_url"] or "")):
+            conn.execute("UPDATE pt_sites SET base_url=?, rss_url=?, icon_url=? WHERE id=?", (base_url, rss_url, icon_url, row["id"]))
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(4, "按 Cookie 与 RSS 重算站点适配器，清空旧的英文账户错误", _exec_all(
         "UPDATE pt_sites SET adapter=CASE WHEN lower(base_url) LIKE '%m-team%' OR lower(base_url) LIKE '%mteam%' THEN 'mteam' WHEN lower(base_url) LIKE '%torznab%' OR lower(base_url) LIKE '%api?t=%' OR lower(base_url) LIKE '%t=caps%' THEN 'torznab' WHEN trim(COALESCE(cookie,''))='' AND trim(COALESCE(rss_url,''))!='' THEN 'rss' ELSE 'nexusphp' END WHERE adapter IN ('rss','nexusphp')",
@@ -85,6 +105,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(20, "重新识别没有 TMDB 编号的 MoviePilot 下载历史缓存", _exec_all("DELETE FROM torrent_media WHERE source='moviepilot' AND tmdb_id IS NULL")),
     Migration(21, "种子识别缓存带上电影 / 剧集类型，清空旧缓存重新识别", _exec_all("DELETE FROM torrent_media")),
     Migration(22, "为全站 H&R 站点预设默认值", _exec_all("UPDATE pt_sites SET hit_and_run=1 WHERE lower(base_url) LIKE '%totheglory.im%'")),
+    Migration(23, "迁移高清杜比与彩虹岛旧域名至新域名", _migrate_legacy_site_domains),
 )
 SCHEMA_VERSION = max(m.version for m in MIGRATIONS)
 def pending(previous_version: int, *, before_schema: bool) -> list[Migration]:

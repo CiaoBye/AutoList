@@ -19,7 +19,7 @@ class MigrationTests(IsolatedAppTestCase):
         self.assertEqual(SCHEMA_VERSION, max(versions))
 
     def test_only_steps_newer_than_the_database_run(self) -> None:
-        self.assertEqual([step.version for step in migrations.pending(15, before_schema=False)], [16, 17, 18, 19, 20, 21, 22])
+        self.assertEqual([step.version for step in migrations.pending(15, before_schema=False)], [16, 17, 18, 19, 20, 21, 22, 23])
         self.assertEqual([step.version for step in migrations.pending(12, before_schema=True)], [13])
         self.assertEqual(migrations.pending(SCHEMA_VERSION, before_schema=False), [])
 
@@ -34,7 +34,7 @@ class MigrationTests(IsolatedAppTestCase):
         with patch.object(migrations, "MIGRATIONS", steps):
             initialize()
             initialize()
-        self.assertEqual(calls, [18, 19, 20, 21, 22])
+        self.assertEqual(calls, [18, 19, 20, 21, 22, 23])
 
     def test_existing_database_gets_new_tables_on_startup(self) -> None:
         # 新表（如下载页的种子识别缓存 torrent_media）由建表语句在启动时补上，不需要迁移步骤。
@@ -240,3 +240,31 @@ class DatabaseMaintenanceTests(SeededPlaylistTestCase):
             hist_cols = {row["name"] for row in conn.execute("PRAGMA table_info(download_history)")}
         self.assertEqual(flags, {"TTG": 1, "Other": 0})
         self.assertIn("hit_and_run", hist_cols)
+
+    def test_migration_23_rewrites_legacy_site_domains_without_touching_current_hosts(self) -> None:
+        legacy_api, new_api = migrations._LEGACY_SITE_DOMAINS[0]
+        legacy_chd, new_chd = migrations._LEGACY_SITE_DOMAINS[1]
+        now = utc_now()
+        with connect() as conn:
+            conn.executemany(
+                "INSERT INTO pt_sites(name,adapter,base_url,rss_url,icon_url,api_key,cookie,search_enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                [
+                    ("旧高清杜比", "nexusphp", f"https://www.{legacy_api}", f"https://www.{legacy_api}/rss.xml", f"https://www.{legacy_api}/favicon.ico", "api-key-1", "ck=1", 0, now),
+                    ("裸域杜比", "nexusphp", f"https://{legacy_api}/", "", "data:image/png;base64,AAAA", "", "", 1, now),
+                    ("已更新杜比", "nexusphp", f"https://{new_api}", "", "", "api-key-2", "ck=2", 1, now),
+                    ("旧彩虹岛", "nexusphp", f"https://www.{legacy_chd}/", f"https://{legacy_chd}/torrentrss.php", "", "", "ck=3", 1, now),
+                    ("已更新彩虹岛", "nexusphp", f"https://{new_chd}", f"https://{new_chd}/torrentrss.php", "", "", "ck=4", 1, now),
+                    ("无关站点", "nexusphp", f"https://other.example/?from={legacy_api}", "", "", "", "ck=5", 1, now),
+                ],
+            )
+            conn.execute("PRAGMA user_version=22")
+        initialize()
+        with connect() as conn:
+            rows = {r["name"]: dict(r) for r in conn.execute("SELECT name,base_url,rss_url,icon_url,api_key,cookie,search_enabled FROM pt_sites")}
+        self.assertEqual((rows["旧高清杜比"]["base_url"], rows["旧高清杜比"]["rss_url"], rows["旧高清杜比"]["icon_url"]), (f"https://{new_api}", f"https://{new_api}/rss.xml", f"https://{new_api}/favicon.ico"))
+        self.assertEqual((rows["旧高清杜比"]["api_key"], rows["旧高清杜比"]["cookie"], rows["旧高清杜比"]["search_enabled"]), ("api-key-1", "ck=1", 0))
+        self.assertEqual((rows["裸域杜比"]["base_url"], rows["裸域杜比"]["icon_url"]), (f"https://{new_api}/", "data:image/png;base64,AAAA"))
+        self.assertEqual(rows["已更新杜比"]["base_url"], f"https://{new_api}")
+        self.assertEqual((rows["旧彩虹岛"]["base_url"], rows["旧彩虹岛"]["rss_url"]), (f"https://{new_chd}/", f"https://{new_chd}/torrentrss.php"))
+        self.assertEqual((rows["已更新彩虹岛"]["base_url"], rows["已更新彩虹岛"]["rss_url"]), (f"https://{new_chd}", f"https://{new_chd}/torrentrss.php"))
+        self.assertEqual(rows["无关站点"]["base_url"], f"https://other.example/?from={legacy_api}")

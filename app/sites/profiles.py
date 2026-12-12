@@ -35,7 +35,7 @@ PROFILES: tuple[SiteProfile, ...] = (
         extra_params={"c": "M"}, imdb_search="keyword", imdb_format="imdb{imdb_num}", list_selector="#torrent_table",
         detail_pattern=r"(?:^|/)t/\d+/?$", download_pattern=r"(?:^|/)dl/\d+/", header_by_sort=False, hit_and_run=True,
     ),
-    SiteProfile(key="official_api_site", framework="official_api", domains=("hddolby.com",)),
+    SiteProfile(key="official_api_site", framework="official_api", domains=("uhddolby.com", "hddolby.com")),
 )
 def profile_for(base_url: str, *, has_api_key: bool = False) -> SiteProfile:
     host = (urlparse(str(base_url or "")).hostname or "").lower()

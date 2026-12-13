@@ -9,6 +9,7 @@ import socket
 import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
+import httpx
 from fastapi import HTTPException
 from .util import to_int
 SENSITIVE_URL_QUERY_KEY = re.compile(
@@ -16,6 +17,7 @@ SENSITIVE_URL_QUERY_KEY = re.compile(
 )
 OUTBOUND_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 MAX_OUTBOUND_REDIRECTS, MAX_OUTBOUND_RESPONSE_BYTES, DNS_CACHE_TTL_SECONDS = 4, 16 * 1024 * 1024, 60
+MAX_PINNED_IP_ATTEMPTS, FAILOVER_CONNECT_TIMEOUT_SECONDS = 4, 6.0
 _dns_address_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
 _SENSITIVE_HEADERS = {"authorization", "cookie", "proxy-authorization", "set-cookie", "x-api-key", "api-key", "x-auth-token"}
 _BODY_HEADERS = {"content-length", "content-type", "transfer-encoding"}
@@ -163,16 +165,32 @@ async def _read_response_limited(response: Any, *, limit: int, label: str) -> No
     if len(body if isinstance(body, (bytes, bytearray)) else bytes(body or b"")) > limit:
         await _close_response(response)
         raise RuntimeError(f"{label}响应过大，已超过 {limit} 字节上限")
-async def _bind_outbound_host(
+def _pin_url_to_ip(url: str, ip_str: str) -> str:
+    parsed = urlparse(str(url))
+    cand = ipaddress.ip_address(ip_str)
+    bhost = f"[{cand}]" if isinstance(cand, ipaddress.IPv6Address) else str(cand)
+    return urlunparse(parsed._replace(netloc=f"{bhost}:{parsed.port}" if parsed.port else bhost))
+def _promote_cached_ip(cache_key: str, ip_str: str) -> None:
+    entry = _dns_address_cache.get(cache_key)
+    if entry is None or ip_str not in entry[1] or entry[1][0] == ip_str:
+        return
+    _dns_address_cache[cache_key] = (entry[0], (ip_str, *(s for s in entry[1] if s != ip_str)))
+def _failover_timeout(client: Any) -> httpx.Timeout | None:
+    base = getattr(client, "timeout", None)
+    if not isinstance(base, httpx.Timeout):
+        return None
+    connect = FAILOVER_CONNECT_TIMEOUT_SECONDS if base.connect is None else min(float(base.connect), FAILOVER_CONNECT_TIMEOUT_SECONDS)
+    return httpx.Timeout(connect=connect, read=base.read, write=base.write, pool=base.pool)
+async def _resolve_pinned_ips(
     url: str, *, label: str = "出站地址", allow_private: bool | None = None, allowed_private_hosts: set[str] | None = None,
-) -> tuple[str, str | None]:
+) -> tuple[str | None, list[str], str | None]:
     parsed = urlparse(str(url))
     hostname = parsed.hostname
     if not hostname or _default_allow_private(allow_private) or host_is_allowlisted(hostname, allowed_private_hosts):
-        return str(url), None
+        return None, [], None
     try:
         ipaddress.ip_address(hostname)
-        return str(url), None
+        return None, [], None
     except ValueError:
         pass
     cache_key = f"{hostname}:{parsed.port or ''}"
@@ -186,23 +204,31 @@ async def _bind_outbound_host(
             raise ValueError(f"{label}目标域名无法解析") from exc
         if not raw:
             raise ValueError(f"{label}目标域名无法解析")
-        ip_strs = tuple(str(a[4][0]) for a in raw)
+        seen: list[str] = []
+        for a in raw:
+            if (s := str(a[4][0])) not in seen:
+                seen.append(s)
+        ip_strs = tuple(seen)
         if len(_dns_address_cache) > 256:
             _dns_address_cache.clear()
         _dns_address_cache[cache_key] = (time.monotonic(), ip_strs)
-    pinned = None
+    validated: list[str] = []
     for s in ip_strs:
         cand = ipaddress.ip_address(s)
         if is_private_or_reserved_address(cand):
             raise ValueError(f"{label}不能访问内网或保留地址")
-        pinned = pinned or cand
+        validated.append(str(cand))
     host = f"{hostname}:{parsed.port}" if parsed.port else str(hostname)
-    bhost = f"[{pinned}]" if isinstance(pinned, ipaddress.IPv6Address) else str(pinned)
-    return urlunparse(parsed._replace(netloc=f"{bhost}:{parsed.port}" if parsed.port else bhost)), host
+    return cache_key, validated, host
+async def _bind_outbound_host(
+    url: str, *, label: str = "出站地址", allow_private: bool | None = None, allowed_private_hosts: set[str] | None = None,
+) -> tuple[str, str | None]:
+    _, ips, host = await _resolve_pinned_ips(url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
+    return (_pin_url_to_ip(url, ips[0]), host) if ips else (str(url), None)
 async def _dispatch_hop(
     client: Any, method: str, url: str, *, headers: dict[str, str], json: Any, content: Any,
     auth: Any, extensions: dict[str, Any] | None, is_mock_client: bool, request_is_mock: bool,
-    stream_is_mock: bool, limit: int, label: str,
+    stream_is_mock: bool, limit: int, label: str, timeout: Any = None,
 ) -> Any:
     if is_mock_client:
         fn = getattr(client, method.lower(), None)
@@ -210,7 +236,9 @@ async def _dispatch_hop(
             raise RuntimeError(f"客户端不支持 {method} 请求")
         resp = await fn(url, headers=headers or None, json=json, content=content)
     else:
-        kw = {"headers": headers or None, "json": json, "content": content, "auth": auth, "follow_redirects": False, "extensions": extensions}
+        kw: dict[str, Any] = {"headers": headers or None, "json": json, "content": content, "auth": auth, "follow_redirects": False, "extensions": extensions}
+        if timeout is not None:
+            kw["timeout"] = timeout
         if request_is_mock:
             resp = await client.request(method, url, **kw)
         elif stream_is_mock:
@@ -262,12 +290,16 @@ async def safe_request(
                 await _bind_outbound_host(current, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
                 if not is_mock_client and not proxy_mode else (current, None)
             )
-            req_url = _append_request_params(bound_url, params, include_sensitive=same)
+            parsed_cur = urlparse(current)
+            cache_key = f"{orig_hostname}:{parsed_cur.port or ''}" if orig_host and orig_hostname else None
+            candidates: list[tuple[str, str | None]] = [(bound_url, urlparse(bound_url).hostname if cache_key else None)]
+            if cache_key and (cached := _dns_address_cache.get(cache_key)):
+                first_ip = candidates[0][1]
+                for ip_s in cached[1]:
+                    if ip_s != first_ip and len(candidates) < MAX_PINNED_IP_ATTEMPTS:
+                        candidates.append((_pin_url_to_ip(current, ip_s), ip_s))
             if not same and _has_sensitive_query(current):
                 raise RuntimeError("跨域重定向包含敏感查询参数，已阻止请求")
-            await validate_outbound_url_async(
-                req_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts, resolve_dns=resolve_dns,
-            )
             has_body = json is not None or content is not None
             bodyless = current_method in {"GET", "HEAD"} and not has_body
             if not is_mock_client:
@@ -281,11 +313,29 @@ async def safe_request(
                     ext = {"sni_hostname": orig_hostname}
             if bodyless:
                 req_h = _strip_body_headers(req_h)
-            resp = await _dispatch_hop(
-                client, current_method, req_url, headers=req_h, json=json, content=content,
-                auth=auth if same else None, extensions=ext, is_mock_client=is_mock_client,
-                request_is_mock=request_is_mock, stream_is_mock=stream_is_mock, limit=max_response_bytes, label=label,
-            )
+            resp = None
+            for idx, (cand_url, cand_ip) in enumerate(candidates):
+                req_url = _append_request_params(cand_url, params, include_sensitive=same)
+                await validate_outbound_url_async(
+                    req_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts, resolve_dns=resolve_dns,
+                )
+                hop_timeout = (
+                    _failover_timeout(client)
+                    if idx < len(candidates) - 1 and not is_mock_client and not request_is_mock and not stream_is_mock else None
+                )
+                try:
+                    resp = await _dispatch_hop(
+                        client, current_method, req_url, headers=req_h, json=json, content=content,
+                        auth=auth if same else None, extensions=ext, is_mock_client=is_mock_client,
+                        request_is_mock=request_is_mock, stream_is_mock=stream_is_mock, limit=max_response_bytes, label=label, timeout=hop_timeout,
+                    )
+                    if idx > 0 and cache_key and cand_ip:
+                        _promote_cached_ip(cache_key, cand_ip)
+                    break
+                except (httpx.ConnectTimeout, httpx.ConnectError):
+                    if idx >= len(candidates) - 1:
+                        raise
+            assert resp is not None
             if resp.status_code not in OUTBOUND_REDIRECT_STATUSES:
                 return resp
             if hop >= max_redirects:

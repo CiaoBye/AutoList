@@ -2,6 +2,18 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.30 - 2026-12-13
+
+### 修复
+
+- **出站 DNS 固定支持多 IP 故障转移**：
+  - 修复 `app/outbound.py` 在启用访问令牌且直连请求多 IP 域名（如 Cloudflare 接入站点）时，`_bind_outbound_host` 仅固定首个解析 IP 导致遇到不可达节点后卡满 30 秒超时、无法切换至其余可用 IP 的问题。
+  - `safe_request()` 现依次尝试最多 4 个已校验的公网候选 IP（非末位候选建连超时收敛至 6 秒），遇到 `ConnectTimeout` / `ConnectError` 自动切换下一个 IP，并将连通的 IP 提升至 DNS 缓存首位。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（562 个，新增多 IP 故障转移与健康 IP 缓存提升测试）、`frontend/` `npm run build` 与 `git diff --check` 全部通过。
+
 ## 3.29 - 2026-12-13
 
 ### 调整与修复

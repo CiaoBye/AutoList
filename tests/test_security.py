@@ -678,6 +678,31 @@ class DNSRebindingTests(IsolatedAppTestCase):
                     allow_private=False, proxy_mode=True,
                 )
 
+    async def test_safe_request_fails_over_across_multiple_resolved_ips_and_promotes_healthy_ip(self) -> None:
+        seen_urls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_urls.append(str(request.url))
+            if request.url.host == "104.21.63.88":
+                raise httpx.ConnectTimeout("first edge timed out", request=request)
+            return httpx.Response(200, json={"ok": True})
+
+        info = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("104.21.63.88", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.67.144.89", 443)),
+        ]
+        with patch("app.outbound.socket.getaddrinfo", return_value=info):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=30.0) as client:
+                r1 = await safe_request(client, "GET", "https://hdsky.example/torrents.php", allow_private=False, max_redirects=0)
+                r2 = await safe_request(client, "GET", "https://hdsky.example/torrents.php", allow_private=False, max_redirects=0)
+        self.assertEqual((r1.status_code, r2.status_code), (200, 200))
+        # 首次先尝试首个 IP 失败后自动切到第二个 IP，第二次直接命中已提升的可用 IP。
+        self.assertEqual(seen_urls, [
+            "https://104.21.63.88/torrents.php",
+            "https://172.67.144.89/torrents.php",
+            "https://172.67.144.89/torrents.php",
+        ])
+
 
 class DiagnosticRedactionTests(unittest.TestCase):
     def test_all_url_query_credentials_are_redacted(self):

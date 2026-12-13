@@ -7,7 +7,7 @@ import { formatSize, formatTime } from "../../format";
 import { storageGet, storageSet, useAction, useEscClose } from "../../hooks";
 import type { CookieCloudSynced, MoviePilotSitesSynced, Site, SiteCheck, SiteChecks, SiteSaved, SiteSecrets } from "../../types";
 import { CookieCloudPanel } from "./CookieCloudPanel";
-import type { SettingsHealth } from "./health";
+import { isTrackedSite, type SettingsHealth } from "./health";
 import { SectionHead, SwitchRow, TextField } from "./shared";
 const ADAPTER_LABELS: Record<string, string> = { mteam: "M-Team API", rss: "RSS 订阅", torznab: "Torznab" };
 const PROFILE_LABELS: Record<string, string> = { nexusphp: "NexusPHP 页面", alt_layout: "NexusPHP 页面（专用规则）", official_api_site: "官方 API" };
@@ -25,7 +25,7 @@ const FILTERS: { id: Filter; label: string; dot?: string }[] = [
 const VIEW_KEY = "autolist.sites-view";
 const participates = (s: Site) => Boolean(s.enabled && s.search_enabled);
 const matchesFilter = (s: Site, f: Filter) =>
-  f === "search" ? participates(s) : f === "error" ? s.enabled && s.last_status === "error" : f === "empty" ? s.enabled && s.last_status === "empty" : f === "disabled" ? !participates(s) : true;
+  f === "search" ? participates(s) : f === "error" ? isTrackedSite(s) && s.last_status === "error" : f === "empty" ? isTrackedSite(s) && s.last_status === "empty" : f === "disabled" ? !participates(s) : true;
 const domain = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const parseLabel = (s: Site) => (s.adapter === "nexusphp" ? PROFILE_LABELS[s.profile] || s.profile : ADAPTER_LABELS[s.adapter] || s.adapter);
 const officialApi = (s: Site) => s.adapter === "nexusphp" && s.profile === "official_api_site";

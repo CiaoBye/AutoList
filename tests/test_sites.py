@@ -932,14 +932,16 @@ class MoviePilotSyncAndStatsTests(IsolatedAppTestCase):
 
         local_id = _insert_site(
             name="本地站点K", base_url="https://tracker-k.example", priority=7, enabled=1, search_enabled=0,
-            user_agent="My UA", cookie="old=1", timeout_seconds=45,
+            user_agent="My UA", cookie="old=1", timeout_seconds=45, proxy=1,
         )
-        renamed_domain = _insert_site(name="站点Q", base_url="https://old-domain.example", priority=9)
+        renamed_domain = _insert_site(name="站点Q", base_url="https://old-domain.example", priority=9, proxy=0)
         remote = [
-            {"name": "站点K", "url": "https://tracker-k.example/", "cookie": "new=1", "pri": 1, "ua": "MP UA", "is_active": True, "timeout": 15},
+            {"name": "站点K", "url": "https://tracker-k.example/", "cookie": "new=1", "pri": 1, "ua": "MP UA", "is_active": True, "timeout": 15, "proxy": 0},
             {"name": "站点Q", "url": "https://tracker-q.example/", "cookie": "c=1", "pri": 2},
             {"name": "坏地址", "url": "ftp://bad.example/"},
-            {"name": "新站", "url": "https://new.example/", "cookie": "n=1", "apikey": "k", "pri": 5, "timeout": 15},
+            {"name": "新站", "url": "https://new.example/", "cookie": "n=1", "apikey": "k", "pri": 5, "timeout": 15, "proxy": 0},
+            {"name": "新站代理", "url": "https://new-proxy.example/", "cookie": "p=1", "pri": 6, "proxy": 1},
+            {"name": "新站缺省", "url": "https://new-default.example/", "cookie": "d=1", "pri": 7},
             {"name": "新站镜像", "url": "https://new.example/", "cookie": "n=2"},
         ]
         with patch("app.services.sites.fetch_moviepilot_sites", new=AsyncMock(return_value=remote)):
@@ -947,6 +949,8 @@ class MoviePilotSyncAndStatsTests(IsolatedAppTestCase):
         with connect() as conn:
             local = conn.execute("SELECT * FROM pt_sites WHERE id=?", (local_id,)).fetchone()
             new_sites = conn.execute("SELECT * FROM pt_sites WHERE base_url='https://new.example'").fetchall()
+            new_proxy = conn.execute("SELECT * FROM pt_sites WHERE base_url='https://new-proxy.example'").fetchone()
+            new_default = conn.execute("SELECT * FROM pt_sites WHERE base_url='https://new-default.example'").fetchone()
             moved = conn.execute("SELECT * FROM pt_sites WHERE id=?", (renamed_domain,)).fetchone()
         self.assertEqual(
             (local["name"], local["priority"], local["search_enabled"], local["user_agent"], local["cookie"], local["timeout_seconds"]),
@@ -958,9 +962,12 @@ class MoviePilotSyncAndStatsTests(IsolatedAppTestCase):
         # 同名站点视为更换了域名：更新地址，但保留本地优先级。
         self.assertEqual((moved["base_url"], moved["priority"]), ("https://tracker-q.example", 9))
         self.assertEqual(result["skipped"], ["坏地址（地址无效）"])
-        # 新站点默认经代理访问；已存在的站点保留本地选择（MoviePilot 里关着代理也不覆盖）。
-        self.assertEqual(new_sites[0]["proxy"], 1)
+        # 代理开关与 MoviePilot 联动：MP 明确返回 0/1 时同步，缺省时已有站点保留原值、新站点默认 1。
         self.assertEqual(local["proxy"], 0)
+        self.assertEqual(moved["proxy"], 0)
+        self.assertEqual(new_sites[0]["proxy"], 0)
+        self.assertEqual(new_proxy["proxy"], 1)
+        self.assertEqual(new_default["proxy"], 1)
 
     async def test_account_stats_without_credentials_skip_network(self) -> None:
         from app.services.sites import refresh_site_account_stats

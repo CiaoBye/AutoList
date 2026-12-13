@@ -2,6 +2,19 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.29 - 2026-12-13
+
+### 调整与修复
+
+- **MoviePilot 站点代理开关联动**：
+  - 在 `app/services/sites.py` 的 `sync_sites_from_moviepilot()` 中同步 MoviePilot 返回的 `proxy` 字段到新站点与已有站点（缺省时已有站点保持原值、新站点默认 `1`），不再将所有从 MP 同步的站点硬编码为走代理。
+- **统一站点「失败 / 搜不到」统计口径**：
+  - 在 `frontend/src/pages/settings/health.ts` 抽出 `isTrackedSite`（仅包含参与搜索或因连续失败被自动暂停的站点），并统一应用到侧边栏异常徽标、馆务概览页与站点页「失败 / 搜不到」筛选，避免手动停用搜索的站点因历史超时记录持续挂红。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（561 个，覆盖 MP `proxy` 同步与缺省回退）、`frontend/` `npm run build`、Playwright 冒烟测试（`PW_CHANNEL=chrome`）与 `git diff --check` 全部通过。
+
 ## 3.28 - 2026-12-13
 
 ### 修复

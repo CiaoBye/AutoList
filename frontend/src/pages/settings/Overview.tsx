@@ -6,7 +6,7 @@ import { readTheme, THEMES } from "../../theme";
 import type { CookieCloudSynced } from "../../types";
 import { STRENGTH_TEXT } from "./Appearance";
 import { pullLabel } from "./CookieCloudPanel";
-import { CHECKED_SERVICES, dotClass, serviceDetail, type SettingsHealth } from "./health";
+import { CHECKED_SERVICES, dotClass, isTrackedSite, serviceDetail, type SettingsHealth } from "./health";
 import { describe, eventLabel, LEVEL_CLASS, LEVEL_TEXT, levelOf, shortStamp } from "./logText";
 import { SectionHead, useAction } from "./shared";
 const clockOf = (d: Date | null) => (d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "");
@@ -16,7 +16,7 @@ export function Overview({ health }: { health: SettingsHealth }) {
   const statuses = health.services.data || {};
   const okCount = Object.values(statuses).filter((i) => i.ok).length;
   const aiConfigured = Boolean(health.settings.data?.ai_base_url && health.settings.data?.ai_api_key_configured);
-  const sites = (health.sites.data || []).filter((s) => s.enabled);
+  const sites = (health.sites.data || []).filter(isTrackedSite);
   const usable = sites.filter((s) => s.last_status === "ok" || s.last_status === "slow").length;
   const lastTested = sites.map((s) => s.last_tested_at).filter(Boolean).sort().pop();
   const cc = health.cookiecloud.data;

@@ -203,6 +203,7 @@ async def sync_sites_from_moviepilot() -> dict[str, Any]:
                     rss_url = ""
             cookie, api_key, ua = str(s.get("cookie") or "").strip(), str(s.get("apikey") or "").strip(), str(s.get("ua") or "").strip()
             priority, timeout = max(1, min(to_int(s.get("pri") or 100), 999)), max(30, min(to_int(s.get("timeout") or 30), 60))
+            mp_proxy = to_int(bool(s.get("proxy"))) if "proxy" in s and s.get("proxy") is not None else None
             site_name = f"{raw_name} ({host})" if name_counts.get(raw_name, 0) > 1 and host else raw_name
             existing = by_host.get(host) or by_name.get(site_name) or by_name.get(raw_name)
             if existing:
@@ -212,8 +213,9 @@ async def sync_sites_from_moviepilot() -> dict[str, Any]:
                     "cookie_updated_at=CASE WHEN ? != '' AND ? != COALESCE(cookie, '') THEN ? ELSE cookie_updated_at END,"
                     "cookie_source=CASE WHEN ? != '' AND ? != COALESCE(cookie, '') THEN 'moviepilot' ELSE cookie_source END,"
                     "cookie=CASE WHEN ? != '' THEN ? ELSE cookie END,api_key=CASE WHEN ? != '' AND COALESCE(api_key, '') = '' THEN ? ELSE api_key END,"
-                    "user_agent=CASE WHEN COALESCE(user_agent, '') = '' THEN ? ELSE user_agent END WHERE id=?",
-                    (adapter, raw_url, rss_url, rss_url, cookie, cookie, utc_now(), cookie, cookie, cookie, cookie, api_key, api_key, ua, existing["id"]),
+                    "user_agent=CASE WHEN COALESCE(user_agent, '') = '' THEN ? ELSE user_agent END,"
+                    "proxy=COALESCE(?, proxy) WHERE id=?",
+                    (adapter, raw_url, rss_url, rss_url, cookie, cookie, utc_now(), cookie, cookie, cookie, cookie, api_key, api_key, ua, mp_proxy, existing["id"]),
                 )
                 synced.append(str(existing["name"]))
                 continue
@@ -221,8 +223,9 @@ async def sync_sites_from_moviepilot() -> dict[str, Any]:
             try:
                 site_id = conn.execute(
                     "INSERT INTO pt_sites(name,adapter,base_url,api_key,cookie,user_agent,priority,timeout_seconds,rss_url,icon_url,proxy,enabled,search_enabled,hit_and_run,created_at,cookie_updated_at,cookie_source) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,'',1,?,1,?,?,?,?)",
+                    "VALUES(?,?,?,?,?,?,?,?,?,'',?,?,1,?,?,?,?)",
                     (site_name, adapter, raw_url, api_key, cookie, ua or f"AutoList/{APP_VERSION}", priority, timeout, rss_url,
+                     1 if mp_proxy is None else mp_proxy,
                      1 if s.get("is_active", True) else 0, to_int(profile_for(raw_url, has_api_key=bool(api_key)).hit_and_run), utc_now(), utc_now() if cookie else None, "moviepilot" if cookie else None),
                 ).lastrowid
             except sqlite3.IntegrityError:

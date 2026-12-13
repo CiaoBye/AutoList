@@ -15,6 +15,7 @@ export interface SettingsHealth {
   recentProblems: LogEvent[]; failingServices: number; failingSites: Site[]; emptySites: Site[]; reloadAll: () => void;
 }
 export const isRecent = (ev: LogEvent): boolean => { const t = new Date(ev.ts).getTime(); return !Number.isNaN(t) && Date.now() - t < 86_400_000; };
+export const isTrackedSite = (s: Site): boolean => Boolean(s.enabled && (s.search_enabled || s.auto_paused_at));
 let lastServices: Record<string, ProviderStatus> | null = null;
 function useServiceChecks(): Loadable<Record<string, ProviderStatus>> {
   const [data, setData] = useState<Record<string, ProviderStatus> | null>(lastServices);
@@ -40,13 +41,13 @@ export function useSettingsHealth(): SettingsHealth {
   const settings = useLoad<RuntimeSettings>((signal) => api<RuntimeSettings>("/api/settings", { signal }), [], undefined, "settings");
   const problems = useLoad<LogEvent[]>((signal) => api<LogEvent[]>("/api/logs/events?limit=50&level=WARNING,ERROR", { signal }), [], undefined, "problems");
   const checkedAt = useMemo(() => (!services.loading && services.data ? new Date() : null), [services.loading]);
-  const enabledSites = (sites.data || []).filter((s) => s.enabled);
+  const trackedSites = (sites.data || []).filter(isTrackedSite);
   return {
     services, checkedAt, sites, cookiecloud, settings, problems,
     recentProblems: (problems.data || []).filter(isRecent),
     failingServices: Object.values(services.data || {}).filter((i) => i.configured !== false && !i.ok).length,
-    failingSites: enabledSites.filter((s) => s.last_status === "error"),
-    emptySites: enabledSites.filter((s) => s.last_status === "empty"),
+    failingSites: trackedSites.filter((s) => s.last_status === "error"),
+    emptySites: trackedSites.filter((s) => s.last_status === "empty"),
     reloadAll: () => { void services.reload(); void sites.reload(); void cookiecloud.reload(); void settings.reload(); void problems.reload(); },
   };
 }

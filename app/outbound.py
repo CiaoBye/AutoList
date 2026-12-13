@@ -19,6 +19,13 @@ MAX_OUTBOUND_REDIRECTS, MAX_OUTBOUND_RESPONSE_BYTES, DNS_CACHE_TTL_SECONDS = 4, 
 _dns_address_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
 _SENSITIVE_HEADERS = {"authorization", "cookie", "proxy-authorization", "set-cookie", "x-api-key", "api-key", "x-auth-token"}
 _BODY_HEADERS = {"content-length", "content-type", "transfer-encoding"}
+_LOCAL_HOSTNAME_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+def _is_local_or_ambiguous_hostname(hostname: str) -> bool:
+    norm = hostname.strip().lower().rstrip(".")
+    if not norm or norm == "localhost" or "." not in norm or norm.endswith(_LOCAL_HOSTNAME_SUFFIXES):
+        return True
+    tld = norm.rsplit(".", 1)[-1]
+    return tld.isdigit() or (tld.startswith("0x") and len(tld) > 2 and all(c in "0123456789abcdef" for c in tld[2:]))
 def is_private_or_reserved_address(address: Any) -> bool:
     if address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified:
         return True
@@ -46,6 +53,7 @@ def _has_sensitive_query(value: str) -> bool:
 def validate_outbound_url(
     value: str, *, label: str = "出站地址", allow_private: bool | None = None,
     allowed_private_hosts: set[str] | None = None, reject_sensitive_query: bool = False,
+    resolve_dns: bool = True,
 ) -> str:
     normalized = str(value or "").strip()
     if any(ord(c) < 0x20 for c in normalized):
@@ -65,30 +73,36 @@ def validate_outbound_url(
         try:
             addr = ipaddress.ip_address(hostname)
         except ValueError:
-            if any(is_private_or_reserved_address(a) for a in _resolve_outbound_addresses(hostname, port)):
+            if _is_local_or_ambiguous_hostname(hostname):
+                raise ValueError(f"{label}不能访问内网或保留地址")
+            if resolve_dns and any(is_private_or_reserved_address(a) for a in _resolve_outbound_addresses(hostname, port)):
                 raise ValueError(f"{label}不能访问内网或保留地址")
         else:
             if is_private_or_reserved_address(addr):
                 raise ValueError(f"{label}不能使用内网或保留地址")
     return normalized
-def validated_base_url(value: str, label: str, required: bool, allow_private: bool | None = None) -> str:
+def validated_base_url(
+    value: str, label: str, required: bool, allow_private: bool | None = None, *, resolve_dns: bool = True,
+) -> str:
     normalized = str(value or "").strip().rstrip("/")
     if not normalized:
         if required:
             raise HTTPException(422, f"{label}不能为空")
         return ""
     try:
-        validate_outbound_url(normalized, label=label, allow_private=allow_private, reject_sensitive_query=True)
+        validate_outbound_url(normalized, label=label, allow_private=allow_private, reject_sensitive_query=True, resolve_dns=resolve_dns)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return normalized
 async def validate_outbound_url_async(
     value: str, *, label: str = "出站地址", allow_private: bool | None = None,
     allowed_private_hosts: set[str] | None = None, reject_sensitive_query: bool = False,
+    resolve_dns: bool = True,
 ) -> str:
     return await asyncio.to_thread(
         validate_outbound_url, value, label=label, allow_private=allow_private,
         allowed_private_hosts=allowed_private_hosts, reject_sensitive_query=reject_sensitive_query,
+        resolve_dns=resolve_dns,
     )
 def _same_origin(left: str, right: str) -> bool:
     a, b = urlparse(left), urlparse(right)
@@ -235,7 +249,10 @@ async def safe_request(
             raw_url, allow_private = f"https://mock.invalid/{raw_url.lstrip('/')}", True
         else:
             raw_url = urljoin(base_url, raw_url)
-    current = initial = await validate_outbound_url_async(raw_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
+    resolve_dns = not proxy_mode
+    current = initial = await validate_outbound_url_async(
+        raw_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts, resolve_dns=resolve_dns,
+    )
     default_headers = {} if is_mock_client else dict(getattr(client, "headers", {}) or {})
     explicit_headers = dict(headers or {})
     try:
@@ -248,7 +265,9 @@ async def safe_request(
             req_url = _append_request_params(bound_url, params, include_sensitive=same)
             if not same and _has_sensitive_query(current):
                 raise RuntimeError("跨域重定向包含敏感查询参数，已阻止请求")
-            await validate_outbound_url_async(req_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
+            await validate_outbound_url_async(
+                req_url, label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts, resolve_dns=resolve_dns,
+            )
             has_body = json is not None or content is not None
             bodyless = current_method in {"GET", "HEAD"} and not has_body
             if not is_mock_client:
@@ -273,7 +292,9 @@ async def safe_request(
                 raise RuntimeError("出站请求重定向次数过多")
             if not (loc := resp.headers.get("location")):
                 raise RuntimeError("出站请求重定向缺少 Location")
-            next_url = await validate_outbound_url_async(urljoin(current, loc), label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts)
+            next_url = await validate_outbound_url_async(
+                urljoin(current, loc), label=label, allow_private=allow_private, allowed_private_hosts=allowed_private_hosts, resolve_dns=resolve_dns,
+            )
             if not _same_origin(initial, next_url) and _has_sensitive_query(next_url):
                 raise RuntimeError("跨域重定向包含敏感查询参数，已阻止请求")
             if resp.status_code == 303 or (resp.status_code in {301, 302} and current_method not in {"GET", "HEAD"}):
@@ -296,11 +317,14 @@ def safe_detail_url(value: Any) -> str | None:
         return urlunparse(parsed._replace(query=urlencode(safe_q, doseq=True), fragment=""))
     except ValueError:
         return None
-async def validate_remote_icon_url(source: str, site_base_url: str) -> None:
+async def validate_remote_icon_url(source: str, site_base_url: str, *, proxy_mode: bool = False) -> None:
     try:
         base = await asyncio.to_thread(validate_outbound_url, site_base_url, label="站点地址", allow_private=True)
         pb, ps = urlparse(base), urlparse(source)
         same_host = bool(pb.hostname and ps.hostname and pb.hostname.lower() == ps.hostname.lower())
-        await asyncio.to_thread(validate_outbound_url, source, label="图标地址", allow_private=same_host and _default_allow_private(None))
+        await asyncio.to_thread(
+            validate_outbound_url, source, label="图标地址",
+            allow_private=same_host and _default_allow_private(None), resolve_dns=not proxy_mode,
+        )
     except ValueError as exc:
         raise RuntimeError(str(exc)) from exc

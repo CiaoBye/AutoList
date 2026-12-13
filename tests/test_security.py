@@ -633,13 +633,50 @@ class DNSRebindingTests(IsolatedAppTestCase):
         # CONNECT 目标、虚拟主机与 TLS SNI 全部失效。
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200))) as client:
             with patch("app.outbound._bind_outbound_host", new=AsyncMock(return_value=("https://8.8.8.8/v1", "api.example.org"))) as bind, \
-                 patch("app.outbound.socket.getaddrinfo", return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]):
+                 patch("app.outbound.socket.getaddrinfo", side_effect=AssertionError("proxy_mode should not resolve DNS locally")):
                 response = await safe_request(
                     client, "GET", "https://api.example.org/v1", allow_private=False,
                     proxy_mode=True, max_redirects=0,
                 )
             self.assertEqual(response.status_code, 200)
             bind.assert_not_awaited()
+
+    async def test_safe_request_proxy_mode_tolerates_polluted_local_dns_and_still_blocks_local_targets(self) -> None:
+        # 代理模式忽略本地 DNS 污染（如 Teredo 2001::/32），但仍拦住私网 IP 字面量、非规范数字 IP 与本地主机名。
+        polluted = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001::80f2:f05d", 443, 0, 0))]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200))) as client:
+            with patch("app.outbound.socket.getaddrinfo", return_value=polluted):
+                resp = await safe_request(
+                    client, "GET", "https://api.themoviedb.org/3/configuration",
+                    allow_private=False, proxy_mode=True, max_redirects=0,
+                )
+                self.assertEqual(resp.status_code, 200)
+                for blocked in (
+                    "http://127.0.0.1/secret",
+                    "http://192.168.1.1/admin",
+                    "http://[::1]/secret",
+                    "http://localhost:8080/api",
+                    "http://emby:8096/System/Info",
+                    "http://metadata.google.internal/computeMetadata",
+                    "http://0177.0.0.1/secret",
+                    "http://127.1/secret",
+                ):
+                    with self.subTest(url=blocked):
+                        with self.assertRaisesRegex(ValueError, "内网或保留地址"):
+                            await safe_request(
+                                client, "GET", blocked, allow_private=False, proxy_mode=True, max_redirects=0,
+                            )
+
+    async def test_safe_request_proxy_mode_blocks_redirect_to_local_target(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(302, headers={"Location": "http://localhost:8080/admin"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaisesRegex(ValueError, "内网或保留地址"):
+                await safe_request(
+                    client, "GET", "https://api.themoviedb.org/3/configuration",
+                    allow_private=False, proxy_mode=True,
+                )
 
 
 class DiagnosticRedactionTests(unittest.TestCase):

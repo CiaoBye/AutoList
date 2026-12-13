@@ -29,11 +29,11 @@ router = APIRouter()
 MAX_SITE_ICON_BYTES = 512 * 1024
 SITE_ICON_ENDPOINT_VERSION = 2
 _PALETTES = (("#e4ecff", "#3858a6"), ("#f4e9d9", "#8b5d18"), ("#e2f0ea", "#2f6f5d"), ("#eee7fb", "#6657a8"), ("#f7e3e1", "#a7443f"))
-def validated_rss_url(value: str) -> str:
+def validated_rss_url(value: str, *, resolve_dns: bool = True) -> str:
     if not (normalized := str(value or "").strip()):
         return ""
     try:
-        return validate_outbound_url(normalized, label="RSS 地址")
+        return validate_outbound_url(normalized, label="RSS 地址", resolve_dns=resolve_dns)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 def site_icon_fallback(name: str, base_url: str) -> bytes:
@@ -112,7 +112,7 @@ async def site_icon(site_id: int) -> Response:
                 headers["Cookie"] = str(row["cookie"])
             proxy = site_proxy(site)
             async with httpx.AsyncClient(timeout=max(3.0, min(float(row["timeout_seconds"] or 12), 30.0)), follow_redirects=False, proxy=proxy) as client:
-                await validate_remote_icon_url(source, str(row["base_url"]))
+                await validate_remote_icon_url(source, str(row["base_url"]), proxy_mode=bool(proxy))
                 up = await safe_request(client, "GET", source, headers=headers, label="图标地址", max_response_bytes=MAX_SITE_ICON_BYTES, proxy_mode=bool(proxy))
                 up.raise_for_status()
                 if to_int(up.headers.get("content-length") or 0) > MAX_SITE_ICON_BYTES:
@@ -136,7 +136,9 @@ async def site_health_history(site_id: int, limit: int = 50) -> dict[str, Any]:
     return {"site": {"id": site["id"], "name": site["name"]}, "summary": summary, "items": items}
 @router.post("/api/sites", response_model=SiteSaved)
 async def add_site(payload: SitePayload) -> dict[str, Any]:
-    base_url, rss_url = validated_base_url(payload.base_url, "站点地址", True), validated_rss_url(payload.rss_url)
+    use_proxy = bool(site_proxy({"proxy": to_int(payload.proxy)}))
+    base_url = validated_base_url(payload.base_url, "站点地址", True, resolve_dns=not use_proxy)
+    rss_url = validated_rss_url(payload.rss_url, resolve_dns=not use_proxy)
     adapter = resolve_site_adapter(base_url, rss_url, cookie=payload.cookie or "")
     values = _site_form_values(payload, adapter=adapter, base_url=base_url, rss_url=rss_url, api_key=payload.api_key or "", cookie=payload.cookie or "")
     if "hit_and_run" not in payload.model_fields_set and profile_for(base_url, has_api_key=bool(payload.api_key)).hit_and_run:
@@ -150,11 +152,12 @@ async def add_site(payload: SitePayload) -> dict[str, Any]:
     return {"id": site_id, "name": payload.name, "adapter": adapter, "enabled": payload.enabled, "search_enabled": payload.search_enabled, "hit_and_run": bool(values["hit_and_run"])}
 @router.put("/api/sites/{site_id}", response_model=SiteSaved)
 async def update_site(site_id: int, payload: SitePayload) -> dict[str, Any]:
-    base_url = validated_base_url(payload.base_url, "站点地址", True)
+    use_proxy = bool(site_proxy({"proxy": to_int(payload.proxy)}))
+    base_url = validated_base_url(payload.base_url, "站点地址", True, resolve_dns=not use_proxy)
     with connect() as conn:
         if not (cur := queries.get_site(conn, site_id)):
             raise HTTPException(404, "站点不存在")
-        rss_url = "" if payload.clear_rss_url else (validated_rss_url(payload.rss_url) if payload.rss_url.strip() else str(cur["rss_url"] or ""))
+        rss_url = "" if payload.clear_rss_url else (validated_rss_url(payload.rss_url, resolve_dns=not use_proxy) if payload.rss_url.strip() else str(cur["rss_url"] or ""))
         eff_cookie = "" if payload.clear_cookie else (payload.cookie or cur["cookie"])
         adapter = resolve_site_adapter(base_url, rss_url, cookie=eff_cookie)
         values = _site_form_values(payload, adapter=adapter, base_url=base_url, rss_url=rss_url, api_key="" if payload.clear_api_key else (payload.api_key or cur["api_key"]), cookie=eff_cookie)

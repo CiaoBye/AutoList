@@ -2,6 +2,19 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.28 - 2026-12-13
+
+### 修复
+
+- **代理模式出站校验不再受容器本地 DNS 污染阻断**：
+  - 在 `app/outbound.py` 为 `validate_outbound_url` / `validated_base_url` / `validate_outbound_url_async` / `validate_remote_icon_url` 增加 `resolve_dns` / `proxy_mode` 控制：`safe_request(..., proxy_mode=True)` 经代理访问 TMDB、Fanart、片单源及代理站点时跳过本地 `socket.getaddrinfo` 解析，修复启用访问令牌与代理后因本地 DNS 返回污染保留段（如 Teredo `2001::/32`）导致 `TMDB 地址不能访问内网或保留地址` 报错的问题。
+  - 在 `app/api/sites.py` 中，新增/编辑启用代理的站点及拉取代理站点图标时同步传递代理模式跳过本地 DNS 校验。
+  - 代理模式下仍严格拦截私网/保留 IP 字面量、非规范数字/十六进制 IP（如 `127.1`、`0177.0.0.1`）以及 `localhost`、单标签主机名与常见局域网后缀（`.localhost`/`.local`/`.internal`/`.lan`/`.home.arpa`），含重定向跳转目标。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（561 个，新增代理模式本地 DNS 污染容错、私网字面量/本地主机名拦截及重定向边界测试）、`frontend/` `npm run build` 与 `git diff --check` 全部通过。
+
 ## 3.27 - 2026-12-12
 
 ### 修复

@@ -1,4 +1,4 @@
-"""下载页：Transmission 里全部种子的状态，能对上提交记录的附上影片（只读，不操作 Transmission）。"""
+"""下载页：Transmission 里影视种子的状态，自动跳过纯音频等非视频种子，能对上提交记录的附上影片（只读，不操作 Transmission）。"""
 from __future__ import annotations
 import asyncio
 import re
@@ -19,6 +19,10 @@ from .recognition import TMDB_POSTER_PATH
 STATE_ORDER = {"downloading": 0, "checking": 1, "stalled": 2, "error": 3, "queued": 4, "paused": 5, "seeding": 6, "completed": 7}
 STATES = tuple(STATE_ORDER)
 SKIP_LABELS = {"moviepilot", "已整理", "hr"}
+VIDEO_EXTENSIONS = frozenset({
+    ".mkv", ".mp4", ".avi", ".ts", ".m2ts", ".mts", ".iso", ".mov", ".wmv", ".flv",
+    ".webm", ".m4v", ".mpg", ".mpeg", ".rmvb", ".rm", ".vob", ".ogm", ".divx", ".asf", ".3gp", ".bdmv", ".ifo",
+})
 _FALLBACK_FIELDS = ("id", "original_title", "chinese_title", "tmdb_title", "tmdb_original_title", "year", "tmdb_year", "tmdb_alt_titles_json")
 HISTORY_PAGE_SIZE = 100
 HISTORY_MAX_PAGES = 5
@@ -194,6 +198,15 @@ def download_item(torrent: dict[str, Any], film: dict[str, Any] | None, media: d
         "ratio": round(float(ratio), 2) if isinstance(ratio, (int, float)) and ratio >= 0 else None,
         "added_at": _iso(torrent.get("addedDate")), "done_at": _iso(torrent.get("doneDate")), "error": info["error"], "tracker_error": info.get("tracker_error"),
     }
+def _is_video_torrent(torrent: dict[str, Any]) -> bool:
+    files = torrent.get("files")
+    if not isinstance(files, list) or not files:
+        return True
+    for entry in files:
+        name = str(entry.get("name") or "").strip().lower() if isinstance(entry, dict) else str(entry or "").strip().lower()
+        if "." in name and f".{name.rsplit('.', 1)[-1]}" in VIDEO_EXTENSIONS:
+            return True
+    return False
 def _read_failure(exc: Exception) -> str:
     text = str(exc).strip()
     return "读取超时（Transmission 响应太慢，可能正在忙）" if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or not text else sanitize_sensitive_text(text, 200)
@@ -210,7 +223,10 @@ async def downloads_overview() -> dict[str, Any]:
             return {**_last_overview[1], "error": f"无法读取 Transmission：{reason}。下面是 {int(time.monotonic() - _last_overview[0])} 秒前的数据，仅供查看。"}
         return {"configured": True, "error": f"无法读取 Transmission：{reason}", "items": [], "summary": None, "web_url": client.web_url(), "checked_at": utc_now()}
     by_hash, by_name, films = _film_index()
-    matched = list(zip(data["torrents"], await _match_films(data["torrents"], by_hash, by_name, films)))
+    matched = [
+        (t, f) for t, f in zip(data["torrents"], await _match_films(data["torrents"], by_hash, by_name, films))
+        if f is not None or _is_video_torrent(t)
+    ]
     unknown = [t for t, f in matched if f is None]
     unknown_hashes = [str(t.get("hashString") or "").lower() for t in unknown]
     for stage, coro in (("identify_torrents", identify_torrents(unknown)), ("enrich_media", enrich_torrent_media(unknown_hashes))):

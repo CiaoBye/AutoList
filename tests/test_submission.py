@@ -1185,6 +1185,38 @@ class DownloadIdentifyTests(IsolatedAppTestCase):
         self.assertEqual(history.await_count, 1)
         self.assertEqual({item["hash"]: item["film_title"] for item in again["items"]}[recognized], "罗生门")
 
+    async def test_downloads_skip_non_video_torrents_such_as_music_albums(self) -> None:
+        from app.services.downloads import downloads_overview
+
+        movie_hash, music_hash, magnet_hash = "1" * 40, "2" * 40, "3" * 40
+        torrents = [
+            {
+                "hashString": movie_hash, "name": "Rashomon.1950.1080p.BluRay.FLAC.1.0-ADE", "status": 6, "percentDone": 1,
+                "files": [{"name": "Rashomon.1950/Rashomon.1950.mkv"}],
+            },
+            {
+                "hashString": music_hash, "name": "First Love", "status": 6, "percentDone": 1,
+                "files": [{"name": "First Love/01.flac"}, {"name": "First Love/cover.jpg"}],
+            },
+            {
+                "hashString": magnet_hash, "name": "Pending.Magnet.2024", "status": 4, "percentDone": 0,
+                "files": [],
+            },
+        ]
+        overview = AsyncMock(return_value={"torrents": torrents, "download_bps": 0, "upload_bps": 0, "free_bytes": None})
+        recognize = AsyncMock(return_value=None)
+        with patch.object(settings, "tr_base_url", "http://tr.example:9091"), \
+             patch.object(settings, "mp_base_url", "http://mp.example:3000"), \
+             patch.object(settings, "mp_api_key", "key"), \
+             patch("app.services.downloads.TransmissionClient.overview", new=overview), \
+             patch("app.services.downloads.MoviePilotClient.download_history", new=AsyncMock(return_value=[])), \
+             patch("app.services.downloads.MoviePilotClient.recognize", new=recognize):
+            page = await downloads_overview()
+        hashes = {item["hash"] for item in page["items"]}
+        self.assertEqual(hashes, {movie_hash, magnet_hash})
+        self.assertEqual(page["summary"]["total"], 2)
+        self.assertNotIn("First Love", [call.args[0] for call in recognize.await_args_list])
+
 
 class SeriesInDownloadsTests(IsolatedAppTestCase):
     async def test_a_series_shows_as_a_series_and_never_links_to_the_movie_with_the_same_id(self) -> None:

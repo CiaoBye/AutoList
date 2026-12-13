@@ -2,6 +2,17 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.32 - 2026-12-13
+
+### 调整与修复
+
+- **「在途」自动跳过音乐等非视频种子**：
+  - `TransmissionClient.overview()` 新增拉取 `files` 字段，`app/services/downloads.py` 在识别与汇总前按实际文件扩展名过滤，仅保留包含视频/光盘文件（`.mkv`/`.mp4`/`.m2ts`/`.bdmv`/`.iso` 等）的影视种子、已匹配片单的种子与尚未拉到元数据的磁链；纯音频（`.flac`/`.mp3`/`.cue` 等）、电子书与软件种子不再混入「影片」列表，也不再送去 MoviePilot / TMDB 误识。
+
+### 验证
+
+- `python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（563 个，新增纯音乐专辑跳过、含 FLAC 音轨视频保留及空元数据磁链保留测试）、`frontend/` `npm run build` 与 `git diff --check` 全部通过。
+
 ## 3.31 - 2026-12-13
 
 ### 调整与修复

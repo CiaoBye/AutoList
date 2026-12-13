@@ -43,7 +43,7 @@ class TransmissionClient:
     async def current_downloads(self) -> list[dict[str, Any]]:
         return (await self._rpc("torrent-get", {"fields": [*_BASE_FIELDS, "downloadDir", "peersConnected"]})).get("torrents", []) if self.base_url else []
     async def overview(self) -> dict[str, Any]:
-        fields = [*_BASE_FIELDS, "sizeWhenDone", "leftUntilDone", "rateUpload", "peersGettingFromUs", "uploadRatio", "doneDate", "queuePosition"]
+        fields = [*_BASE_FIELDS, "sizeWhenDone", "leftUntilDone", "rateUpload", "peersGettingFromUs", "uploadRatio", "doneDate", "queuePosition", "files"]
         async def free_space() -> Any:
             try:
                 d = (await self._rpc("session-get", {"fields": ["download-dir"]})).get("download-dir")

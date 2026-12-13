@@ -123,7 +123,7 @@ export function Downloads({ route }: { route: Route }) {
       </div>
       {page.error && !data ? <ErrorNotice message={`下载状态读取失败：${page.error.message}`} onRetry={() => void page.reload()} /> : null}
       {!data && !page.error ? <ListSkeleton rows={6} /> : null}
-      {data && !data.configured ? <EmptyState title="还没有配置 Transmission" description="配置后，这里会显示 Transmission 里全部种子的实时状态。"><a class="btn btn-primary" href={href("/settings/services")}>去服务连接</a></EmptyState> : null}
+      {data && !data.configured ? <EmptyState title="还没有配置 Transmission" description="配置后，这里会显示 Transmission 里影视种子的实时状态。"><a class="btn btn-primary" href={href("/settings/services")}>去服务连接</a></EmptyState> : null}
       {data?.error && data.configured ? <ErrorNotice message={data.error} onRetry={() => void page.reload()} /> : null}
       {data?.summary ? (
         <>

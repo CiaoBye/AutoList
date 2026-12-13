@@ -148,5 +148,5 @@
   --space-7: 32px; --space-8: 48px; --control-h: 40px; --control-h-s: 32px; --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms; --dur-4: 600ms;
   --route-tick: color-mix(in srgb, var(--ink) 30%, transparent); --nav-height: 72px; --tab-height: 64px;
-  --page-gutter: clamp(16px, 4vw, 64px); --content-max: 1920px; --reading-max: 1200px; --narrow-max: 1000px;
+  --page-gutter: clamp(16px, 4vw, 64px); --content-max: 1920px; --reading-max: 1200px;
 }

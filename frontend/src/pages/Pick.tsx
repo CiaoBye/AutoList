@@ -155,7 +155,7 @@ export function Pick({ route }: { route: Route }) {
   const skipped = inLibrary + alreadyDownloading;
   const submittable = items.filter((i) => i.context_available && i.library_state !== "in_library" && !i.downloading).length;
   return (
-    <main class="page page-reading">
+    <main class="page">
       <div class="page-head">
         <h1>遴选</h1><span class="grow" />
         {data && data.playlists.length > 1 ? (

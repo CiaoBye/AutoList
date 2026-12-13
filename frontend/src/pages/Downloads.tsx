@@ -109,7 +109,7 @@ export function Downloads({ route }: { route: Route }) {
   const countFor = (e: (typeof FILTERS)[number]) => (e.match ? kindItems.filter(e.match).length : e.states.length ? kindItems.filter((i) => e.states.includes(i.state)).length : kindItems.length);
   const attention = (counts.stalled || 0) + (counts.error || 0) + (counts.paused || 0);
   return (
-    <main class="page page-reading">
+    <main class="page">
       <div class="page-head">
         <h1>在途</h1><span class="grow" /><SyncButton onDone={() => page.reload()} />
         {data?.checked_at ? (

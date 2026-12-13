@@ -43,7 +43,7 @@ export function Timeline({ route }: { route: Route }) {
     if (last && last.key === key) last.items.push(ev); else groups.push({ key, items: [ev] });
   }
   return (
-    <main class="page page-narrow">
+    <main class="page">
       <div class="page-head">
         <h1>馆志</h1><span class="grow" />
         <div class="segmented tabs" role="tablist" aria-label="馆志视图">

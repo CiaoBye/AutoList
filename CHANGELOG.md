@@ -2,6 +2,17 @@
 
 本项目的功能更新、问题修复和可交付界面调整均记录在此文件。
 
+## 3.31 - 2026-12-13
+
+### 调整与修复
+
+- **恢复「遴选」「在途」「馆志」全宽页面布局**：
+  - 移除 `3.21` 为 `Pick.tsx`、`Downloads.tsx`、`Timeline.tsx` 添加的左对齐限宽类 `page-reading` / `page-narrow` 及 `common.css` / `tokens.css` 中的废弃规则，宽屏下三页与顶栏、藏馆、书目保持一致的全宽对称容器，消除右侧约 40%–50% 的大片留白，长片源名也能更完整地单行展示。
+
+### 验证
+
+- `frontend/` `npm run build`、Playwright 冒烟测试（`PW_CHANNEL=chrome`，10/10 通过）、`python3 -m compileall -q app`、`.venv/bin/ruff check .`、单元测试（562 个）与 `git diff --check` 全部通过。
+
 ## 3.30 - 2026-12-13
 
 ### 修复
